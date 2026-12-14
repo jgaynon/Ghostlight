@@ -3,6 +3,9 @@
 #include <Update.h>
 #include <WiFiManager.h>
 #include <esp_ota_ops.h>
+#include <esp_core_dump.h>
+#include <esp_flash.h>
+#include <memory>
 
 // =========================================================
 // WEB: FIRMWARE UPDATE / DEVICE PASSWORD / FORGET WIFI
@@ -29,6 +32,32 @@ bool requireDevicePassword() {
     return false;
   }
   return true;
+}
+
+// GET /api/coredump: the crash saved in flash, for Espressif's esp-coredump tool
+// (see SETUP_GUIDE.md). Task stacks can hold pieces of passwords and keys, so it
+// needs the device password.
+void handleCoredumpGet() {
+  if (!requireDevicePassword()) return;
+  size_t address, size;
+  if (esp_core_dump_image_get(&address, &size) != ESP_OK) {
+    server.send(404, "text/plain", "No crash saved\n");
+    return;
+  }
+  std::unique_ptr<uint8_t[]> chunk(new (std::nothrow) uint8_t[1024]);
+  if (!chunk) {
+    server.send(503, "text/plain", "out of memory\n");
+    return;
+  }
+  server.setContentLength(size);
+  server.sendHeader("Content-Disposition", "attachment; filename=\"ghostlight-coredump.bin\"");
+  server.send(200, "application/octet-stream", "");
+  for (size_t done = 0; done < size;) {
+    size_t n = std::min<size_t>(1024, size - done);
+    if (esp_flash_read(nullptr, chunk.get(), address + done, n) != ESP_OK) break;
+    server.sendContent((const char*)chunk.get(), n);
+    done += n;
+  }
 }
 
 void handleUpdatePage() {
@@ -637,6 +666,7 @@ void setupWebServer() {
   server.on("/", HTTP_GET, handleRoot);
   server.on("/api/info", HTTP_GET, handleInfoGet);
   server.on("/api/trace", HTTP_GET, handleTraceGet);
+  server.on("/api/coredump", HTTP_GET, handleCoredumpGet);
   server.on("/api/widget", HTTP_GET, handleWidgetPreview);
   server.on("/api/screen", HTTP_GET, handleScreenshot);
   registerWebStyleRoutes();

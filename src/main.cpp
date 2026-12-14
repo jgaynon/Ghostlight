@@ -105,6 +105,9 @@ void setup() {
 
 void loop() {
   server.handleClient();
+  char watched[17];
+  snprintf(watched, sizeof(watched), "web %s", server.uri().c_str());
+  memWatch(watched);
   handleNetworkServices();
   updateWiFiConnectionState();
   confirmOtaImageWhenHealthy();
@@ -116,6 +119,7 @@ void loop() {
   updatePixelShift();
   mediaHousekeeping();
   eventLogHousekeeping();
+  memWatch("loop");
 
   int tx = 0, ty = 0;
   if (touchNewPress(tx, ty)) {
@@ -182,6 +186,8 @@ void loop() {
     updateCurrentPageDynamic();
     pageDirty = false;
     dataDirty = false;
+    snprintf(watched, sizeof(watched), "draw page %d", (int)currentPage);
+    memWatch(watched);
   }
 
   if (millis() - lastClockTick >= CLOCK_TICK_MS) {
