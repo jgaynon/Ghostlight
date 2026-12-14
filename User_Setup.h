@@ -26,13 +26,10 @@
 #define TFT_BACKLIGHT_ON HIGH
 
 // ---- Font loading ----
-#define LOAD_GLCD   // Font 1. Dette er den viktigste
-#define LOAD_FONT2  // Små tall/tekst
-#define LOAD_FONT4  // Medium
-#define LOAD_FONT6  // Stor
-#define LOAD_FONT7  // 7-segment
-#define LOAD_FONT8  // Ekstra stor
-#define LOAD_GFXFF  // FreeFonts
+// All screen text uses the anti-aliased fonts (drawText in src/display.cpp), so
+// TFT_eSPI's numbered fonts 2-8 and its FreeFonts are left out to save flash.
+// Font 1 stays: it is TFT_eSPI's fallback, and the screenshot code selects it.
+#define LOAD_GLCD   // Font 1
 #define SMOOTH_FONT // anti-aliased fonts from flash (src/ui_fonts.cpp)
 
 #define SPI_FREQUENCY  40000000
