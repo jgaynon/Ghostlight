@@ -1,5 +1,6 @@
 // HTTP(S) requests that parse the JSON reply straight from the connection.
 #include "app.h"
+#include "paced_client.h"
 
 int httpJson(const HttpJsonRequest& request, JsonDocument& doc) {
   if (WiFi.status() != WL_CONNECTED) return HTTPC_ERROR_NOT_CONNECTED;
@@ -44,9 +45,10 @@ int httpJson(const HttpJsonRequest& request, JsonDocument& doc) {
     return code;
   }
 
+  PacedClient reply(http.getStream());  // waits sleep instead of spinning: paced_client.h
   DeserializationError err = request.filter
-    ? deserializeJson(doc, http.getStream(), DeserializationOption::Filter(*request.filter))
-    : deserializeJson(doc, http.getStream());
+    ? deserializeJson(doc, reply, DeserializationOption::Filter(*request.filter))
+    : deserializeJson(doc, reply);
   http.end();
   if (err) {
     Serial.printf("%s: bad JSON: %s\n", host, err.c_str());

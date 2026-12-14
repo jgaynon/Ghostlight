@@ -9,6 +9,7 @@
 // Everything here runs in the fetch task.
 #include "app.h"
 #include <PubSubClient.h>
+#include "paced_client.h"
 
 namespace {
 
@@ -26,7 +27,8 @@ constexpr unsigned long POLL_PRINTING_MS = 5UL * 1000UL;  // Klipper and OctoPri
 constexpr unsigned long POLL_IDLE_MS = 10UL * 1000UL;
 
 WiFiClientSecure tlsClient;
-PubSubClient mqtt(tlsClient);
+PacedClient pacedTls(tlsClient);  // waits sleep instead of spinning: paced_client.h
+PubSubClient mqtt(pacedTls);
 
 PrinterStatus status = {};  // guarded by dataMutex
 uint8_t activeKind = PRINTER_BAMBU;  // settings the current connection uses
