@@ -96,29 +96,13 @@ void noteStateChange(const char* state, const char* job) {
 void onMessage(char* topic, byte* payload, unsigned int length) {
   (void)topic;
   if (length > printerLargestMessage) printerLargestMessage = length;
-  JsonDocument filter;
-  JsonObject wanted = filter["print"].to<JsonObject>();
-  for (const char* key : {"gcode_state", "mc_percent", "mc_remaining_time", "layer_num",
-                          "total_layer_num", "nozzle_temper", "bed_temper", "subtask_name"}) {
-    wanted[key] = true;
-  }
   JsonDocument doc;
-  if (deserializeJson(doc, payload, length, DeserializationOption::Filter(filter))) return;
-  JsonObjectConst p = doc["print"];
-  if (p.isNull()) return;
+  if (!bambuParseReport(payload, length, doc)) return;  // parsers.cpp
 
   char state[12];
   char job[40];
   lockData();
-  if (p["gcode_state"].is<const char*>()) strlcpy(status.state, p["gcode_state"], sizeof(status.state));
-  if (!p["mc_percent"].isNull()) status.percent = p["mc_percent"].as<int>();
-  if (!p["mc_remaining_time"].isNull()) status.remainingMin = p["mc_remaining_time"].as<int>();
-  if (!p["layer_num"].isNull()) status.layer = p["layer_num"].as<int>();
-  if (!p["total_layer_num"].isNull()) status.totalLayers = p["total_layer_num"].as<int>();
-  if (!p["nozzle_temper"].isNull()) status.nozzleC = p["nozzle_temper"].as<float>();
-  if (!p["bed_temper"].isNull()) status.bedC = p["bed_temper"].as<float>();
-  if (p["subtask_name"].is<const char*>()) strlcpy(status.job, p["subtask_name"], sizeof(status.job));
-  status.hasData = true;
+  bambuApplyReport(doc["print"], status);
   strlcpy(state, status.state, sizeof(state));
   strlcpy(job, status.job, sizeof(job));
   unlockData();
@@ -198,11 +182,6 @@ void pollPrinter(const IntegrationConfig& cfg) {
 }
 
 }  // namespace
-
-bool printerJobActive(const char* state) {
-  return strcmp(state, "RUNNING") == 0 || strcmp(state, "PAUSE") == 0 ||
-         strcmp(state, "PREPARE") == 0 || strcmp(state, "SLICING") == 0;
-}
 
 const char* printerStateLabel(const char* state) {
   if (strcmp(state, "IDLE") == 0) return "Idle";

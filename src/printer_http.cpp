@@ -5,14 +5,6 @@
 
 namespace {
 
-// "parts/Benchy.gcode" -> "Benchy"
-void jobNameFromFile(const char* file, char* out, size_t size) {
-  const char* slash = strrchr(file, '/');
-  strlcpy(out, slash ? slash + 1 : file, size);
-  char* dot = strrchr(out, '.');
-  if (dot && (strcasecmp(dot, ".gcode") == 0 || strcasecmp(dot, ".gco") == 0 || strcasecmp(dot, ".g") == 0)) *dot = 0;
-}
-
 // The current file's print time and layer count, as worked out by the slicer.
 char metaFile[96] = "";
 float metaSeconds = 0;
@@ -60,30 +52,11 @@ bool moonrakerPoll(const IntegrationConfig& cfg, PrinterStatus& out, const char*
     return false;
   }
 
-  const char* state = s["print_stats"]["state"] | "";
+  moonrakerApply(s, out);  // parsers.cpp
   const char* file = s["print_stats"]["filename"] | "";
-  strlcpy(out.state,
-          strcmp(state, "printing") == 0    ? "RUNNING"
-          : strcmp(state, "paused") == 0    ? "PAUSE"
-          : strcmp(state, "complete") == 0  ? "FINISH"
-          : strcmp(state, "cancelled") == 0 ? "CANCELLED"
-          : strcmp(state, "error") == 0     ? "FAILED" : "IDLE",
-          sizeof(out.state));
-  jobNameFromFile(file, out.job, sizeof(out.job));
-  out.nozzleC = s["extruder"]["temperature"] | NAN;
-  out.bedC = s["heater_bed"]["temperature"] | NAN;  // a printer may have no heated bed
-  float progress = s["display_status"]["progress"] | (s["virtual_sdcard"]["progress"] | 0.0f);
-  out.percent = constrain((int)(progress * 100.0f + 0.05f), 0, 100);
-
   if (printerJobActive(out.state) && file[0]) {
     loadMoonrakerMetadata(base, cfg.printerSecret, file);
-    // What the slicer expected, or once that has run out, the pace so far.
-    float spent = s["print_stats"]["print_duration"] | 0.0f;
-    float left = metaSeconds - spent;
-    if (left <= 0 && progress > 0.02f) left = spent / progress - spent;
-    out.remainingMin = left > 0 ? (int)ceilf(left / 60.0f) : 0;
-    out.layer = s["print_stats"]["info"]["current_layer"] | 0;  // only if the slicer sends it
-    if (out.layer > 0) out.totalLayers = s["print_stats"]["info"]["total_layer"] | metaLayers;
+    moonrakerApplyTiming(s, metaSeconds, metaLayers, out);
   }
   return true;
 }
@@ -108,28 +81,7 @@ bool octoprintPoll(const IntegrationConfig& cfg, PrinterStatus& out, const char*
     return false;
   }
 
-  const char* state = job["state"] | "";
-  float completion = job["progress"]["completion"] | 0.0f;  // percent
-  bool failed = strncmp(state, "Error", 5) == 0 || strncmp(state, "Offline after error", 19) == 0;
-  const char* file = job["job"]["file"]["display"] | (job["job"]["file"]["name"] | "");
-  jobNameFromFile(file, out.job, sizeof(out.job));
-  out.percent = constrain((int)completion, 0, 100);
-  out.remainingMin = (int)ceilf((job["progress"]["printTimeLeft"] | 0.0f) / 60.0f);
-  if (strncmp(state, "Printing", 8) == 0 || strncmp(state, "Finishing", 9) == 0 || strcmp(state, "Resuming") == 0) {
-    strlcpy(out.state, "RUNNING", sizeof(out.state));
-  } else if (strcmp(state, "Paused") == 0 || strcmp(state, "Pausing") == 0) {
-    strlcpy(out.state, "PAUSE", sizeof(out.state));
-  } else if (strncmp(state, "Starting", 8) == 0) {
-    strlcpy(out.state, "PREPARE", sizeof(out.state));
-  } else if (strcmp(state, "Cancelling") == 0) {
-    strlcpy(out.state, "CANCELLED", sizeof(out.state));
-  } else if (failed) {
-    strlcpy(out.state, "FAILED", sizeof(out.state));
-  } else if (file[0] && completion >= 100.0f) {
-    strlcpy(out.state, "FINISH", sizeof(out.state));  // until another file is chosen
-  } else {
-    strlcpy(out.state, "IDLE", sizeof(out.state));
-  }
+  bool failed = octoprintApplyJob(job, out);  // parsers.cpp
 
   JsonDocument tempFilter;
   tempFilter["temperature"]["tool0"]["actual"] = true;

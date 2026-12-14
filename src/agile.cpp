@@ -13,20 +13,6 @@ time_t lastFetch = 0;
 bool retrySoon = false;  // the last request got no answer
 time_t lastCarbonFetch = 0;
 
-// "2026-11-30T22:30:00Z" -> Unix time.
-time_t utcFromIso(const char* text) {
-  int y, mo, d, h, mi, s = 0;
-  if (sscanf(text, "%d-%d-%dT%d:%d:%d", &y, &mo, &d, &h, &mi, &s) < 5) return 0;
-  // Days from 1970-01-01 (Howard Hinnant's days_from_civil).
-  y -= mo <= 2;
-  int era = (y >= 0 ? y : y - 399) / 400;
-  int yoe = y - era * 400;
-  int doy = (153 * (mo + (mo > 2 ? -3 : 9)) + 2) / 5 + d - 1;
-  int doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-  long days = (long)era * 146097 + doe - 719468;
-  return (time_t)days * 86400 + h * 3600 + mi * 60 + s;
-}
-
 void isoFromUtc(time_t t, char* out, size_t size) {
   struct tm tmUtc;
   gmtime_r(&t, &tmUtc);
@@ -67,25 +53,7 @@ bool fetchPrices(const IntegrationConfig& cfg) {
 
   AgileStatus next = {};
   next.configured = true;
-  for (JsonObjectConst r : doc["results"].as<JsonArrayConst>()) {
-    // Some tariffs list direct debit and other payment prices separately.
-    const char* pay = r["payment_method"] | "";
-    if (strcmp(pay, "NON_DIRECT_DEBIT") == 0) continue;
-    if (next.count >= AGILE_MAX_SLOTS || !r["value_inc_vat"].is<float>()) continue;
-    time_t start = utcFromIso(r["valid_from"] | "");
-    if (!start || start + 1800 <= now) continue;  // already over
-    next.slots[next.count++] = {start, r["value_inc_vat"].as<float>()};
-  }
-  // The API lists newest first; sort oldest first.
-  for (int i = 1; i < next.count; i++) {
-    AgileSlot s = next.slots[i];
-    int j = i - 1;
-    while (j >= 0 && next.slots[j].start > s.start) {
-      next.slots[j + 1] = next.slots[j];
-      j--;
-    }
-    next.slots[j + 1] = s;
-  }
+  agileParsePrices(doc["results"], now, next);  // parsers.cpp
   if (next.count == 0) {
     storeProblem("No prices");
     return false;
@@ -223,34 +191,6 @@ bool agileConfigured() {
   bool c = integrations.agileRegion[0] != 0;
   unlockData();
   return c;
-}
-
-int agileSlotAt(const AgileStatus& s, time_t t) {
-  for (int i = 0; i < s.count; i++) {
-    if (t >= s.slots[i].start && t < s.slots[i].start + 1800) return i;
-  }
-  return -1;
-}
-
-// The cheapest run of AGILE_CHEAP_SLOTS back-to-back slots from `from` on. Returns its
-// first index (or -1) and the average price.
-int agileCheapestWindow(const AgileStatus& s, int from, float& average) {
-  int best = -1;
-  float bestSum = 0;
-  for (int i = max(from, 0); i + AGILE_CHEAP_SLOTS <= s.count; i++) {
-    float sum = 0;
-    bool contiguous = true;
-    for (int k = 0; k < AGILE_CHEAP_SLOTS; k++) {
-      sum += s.slots[i + k].price;
-      if (k > 0 && s.slots[i + k].start != s.slots[i + k - 1].start + 1800) contiguous = false;
-    }
-    if (contiguous && (best < 0 || sum < bestSum)) {
-      best = i;
-      bestSum = sum;
-    }
-  }
-  average = best >= 0 ? bestSum / AGILE_CHEAP_SLOTS : 0;
-  return best;
 }
 
 uint16_t agilePriceColor(float p) {

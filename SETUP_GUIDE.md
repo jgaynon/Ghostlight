@@ -192,6 +192,18 @@ The firmware is `.pio/build/lowmem/firmware.bin`. Upload it over WiFi (section 1
 - If a build fails in a way you can't explain, delete that folder and `sdkconfig.defaults` in the Ghostlight folder, then build again
 - Arduino IDE can't do this; it always uses the standard framework
 
+### Running the tests
+
+The code that reads each service's replies (`src/parsers.cpp`) has tests in `test/` that run on your computer, with sample replies from the printers, custom widgets, the Kp feed, Octopus and SABnzbd. They don't need the board:
+
+```
+pio test -e native
+```
+
+They need a C++ compiler for your computer: on Linux and macOS the usual `gcc`/`clang` is enough; on Windows, install a MinGW-w64 build of GCC (for example WinLibs) and put its `bin` folder on your `PATH`. GitHub runs them on every change to the code and before every release (`.github/workflows/tests.yml`).
+
+When a service changes what it sends, add a trimmed copy of the new reply to `test/test_parsers/test_parsers.cpp` before changing the parser.
+
 ### Making a release
 
 Pushing a version tag to GitHub builds the release and updates the browser installer (`.github/workflows/release.yml`):

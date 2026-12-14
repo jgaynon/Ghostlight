@@ -1,0 +1,33 @@
+# Runs the parser tests (test/, see SETUP_GUIDE.md) on a Linux PC whenever the
+# code changes. They need no ESP32 tools, so this takes about a minute.
+name: Tests
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'test/**'
+      - platformio.ini
+      - .github/workflows/tests.yml
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  parsers:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: Install PlatformIO
+        run: pip install platformio
+
+      - name: Test the parsers
+        run: pio test -e native

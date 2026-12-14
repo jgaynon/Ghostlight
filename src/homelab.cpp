@@ -121,22 +121,6 @@ void fetchScrutiny(const char* host) {
 // =========================================================
 // SABNZBD
 // =========================================================
-// "0:12:34" (h:mm:ss), or "1:02:03:04" with days in front -> seconds.
-long parseTimeLeft(const char* text) {
-  long parts[4] = {0, 0, 0, 0};
-  int n = 0;
-  for (const char* p = text; *p && n < 4;) {
-    char* end;
-    parts[n++] = strtol(p, &end, 10);
-    if (*end != ':') break;
-    p = end + 1;
-  }
-  const long unit[4] = {1, 60, 3600, 86400};  // from the right: s, m, h, d
-  long total = 0;
-  for (int i = 0; i < n; i++) total += parts[n - 1 - i] * unit[i];
-  return total;
-}
-
 void fetchSab(const IntegrationConfig& cfg, DownloadsStatus& out) {
   char base[80], url[200];
   httpBaseUrl(cfg.downloadsHost, base, sizeof(base));

@@ -61,6 +61,10 @@ jobs:
       - name: Install PlatformIO
         run: pip install platformio
 
+      # The same parser tests as tests.yml, so a release can't go out with them failing.
+      - name: Test the parsers
+        run: pio test -e native
+
       - name: Build
         run: |
           if [ "$GITHUB_REF_TYPE" = tag ]; then version=$GITHUB_REF_NAME

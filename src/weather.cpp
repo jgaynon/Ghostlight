@@ -1,52 +1,6 @@
 // Weather, sunrise/sunset (Open-Meteo) and the Kp index (NOAA SWPC).
 #include "app.h"
 
-namespace {
-
-// Reads a Kp value from one entry of the NOAA feed: either an object such as
-// {"time_tag":"...","Kp":2.33} or a row such as ["2024-05-10 00:00","2.33",...].
-bool kpFromEntry(JsonVariantConst entry, float& out) {
-  JsonVariantConst value;
-  if (entry.is<JsonObjectConst>()) {
-    for (const char* key : {"Kp", "kp_index", "kp", "estimated_kp"}) {
-      value = entry[key];
-      if (!value.isNull()) break;
-    }
-  } else if (entry.is<JsonArrayConst>()) {
-    value = entry[1];
-  }
-  if (value.isNull()) return false;
-
-  float kp;
-  if (value.is<const char*>()) {
-    const char* text = value.as<const char*>();
-    char* end = nullptr;
-    kp = strtof(text, &end);
-    if (end == text) return false;  // not a number, e.g. the "Kp" header row
-  } else if (value.is<float>()) {
-    kp = value.as<float>();
-  } else {
-    return false;
-  }
-  if (!(kp >= 0.0f && kp <= 9.0f)) return false;
-  out = kp;
-  return true;
-}
-
-}  // namespace
-
-// The feed has been published both as an array of objects and, earlier, as an
-// array of string rows with a header row. Accept either and use the newest
-// valid entry. Returns false (and leaves kpOut alone) if nothing usable is found.
-bool parseKpFeed(JsonVariantConst feed, float& kpOut) {
-  JsonArrayConst rows = feed.as<JsonArrayConst>();
-  if (rows.isNull()) return false;
-  for (int i = (int)rows.size() - 1; i >= 0; i--) {
-    if (kpFromEntry(rows[i], kpOut)) return true;
-  }
-  return false;
-}
-
 bool fetchWeather() {
   // One request covers current conditions, this hour's rain, today's range and
   // today's sunrise/sunset. Times come back as Unix timestamps and are shown in
@@ -131,15 +85,10 @@ bool fetchKpIndex() {
 
   // The last 48 hours (16 three-hour values), oldest first.
   float recent[KP_HISTORY];
-  int found = 0;
-  JsonArrayConst rows = doc.as<JsonArrayConst>();
-  for (int i = (int)rows.size() - 1; i >= 0 && found < KP_HISTORY; i--) {
-    float v;
-    if (kpFromEntry(rows[i], v)) recent[found++] = v;
-  }
+  int found = parseKpHistory(doc.as<JsonVariantConst>(), recent, KP_HISTORY);
   lockData();
   kpHistoryCount = found;
-  for (int i = 0; i < found; i++) kpHistory[i] = recent[found - 1 - i];
+  for (int i = 0; i < found; i++) kpHistory[i] = recent[i];
   unlockData();
 
   lastKpFetch = time(nullptr);

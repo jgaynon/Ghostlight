@@ -49,89 +49,6 @@ const char* problemForCode(int code) {
   return "Server error";
 }
 
-// The next part of "a.0.b"; false at the end.
-bool nextPart(const char*& path, char* part, size_t size) {
-  if (!*path) return false;
-  size_t len = strcspn(path, ".");
-  strlcpy(part, path, min(len + 1, size));
-  path += len;
-  if (*path == '.') path++;
-  return true;
-}
-
-// "0", "12" and "-1" are positions in a list; anything else is a name.
-bool isPosition(const char* part) {
-  const char* p = *part == '-' ? part + 1 : part;
-  if (!*p) return false;
-  for (; *p; p++) {
-    if (!isdigit((unsigned char)*p)) return false;
-  }
-  return true;
-}
-
-// A filter that keeps only what the path leads to, so a large reply doesn't
-// have to fit in memory. ArduinoJson applies a list's first filter to every item.
-void buildFilter(const char* path, JsonDocument& filter) {
-  JsonVariant node = filter.to<JsonVariant>();
-  char part[40];
-  while (nextPart(path, part, sizeof(part))) {
-    if (isPosition(part)) node = node[0].to<JsonVariant>();
-    else node = node[part].to<JsonVariant>();  // a char array is copied
-  }
-  node.set(true);
-}
-
-JsonVariantConst followPath(JsonVariantConst node, const char* path) {
-  char part[40];
-  while (nextPart(path, part, sizeof(part))) {
-    if (isPosition(part)) {
-      int index = atoi(part);
-      if (index < 0) index += node.size();
-      if (index < 0) return JsonVariantConst();
-      node = node[index];
-    } else {
-      node = node[(const char*)part];
-    }
-  }
-  return node;
-}
-
-String numberText(float v, uint8_t decimals) {
-  float size = fabsf(v);
-  if (decimals != CUSTOM_DECIMALS_AUTO) return String(v, (unsigned int)decimals);
-  if (size >= 10000000.0f) return String(v / 1000000.0f, 0) + "M";
-  if (size >= 1000000.0f) return String(v / 1000000.0f, 1) + "M";
-  if (size >= 1000.0f || fabsf(v - roundf(v)) < 0.005f) return String(v, 0);
-  return String(v, size < 10.0f ? 2 : 1);
-}
-
-// Takes a number, a number written as text ("23.5"), true/false or a text.
-bool takeValue(JsonVariantConst v, const CustomConfig& cfg, CustomStatus& out) {
-  out.numeric = false;
-  out.number = NAN;
-  if (v.is<bool>()) {
-    strlcpy(out.text, v.as<bool>() ? "On" : "Off", sizeof(out.text));
-  } else if (v.is<float>()) {
-    out.numeric = true;
-    out.number = v.as<float>();
-  } else if (v.is<const char*>()) {
-    const char* text = v.as<const char*>();
-    char* end = nullptr;
-    float number = strtof(text, &end);
-    if (end != text && *end == 0 && isfinite(number)) {
-      out.numeric = true;
-      out.number = number;
-    } else {
-      strlcpy(out.text, text, sizeof(out.text));
-    }
-  } else {
-    return false;
-  }
-  if (out.numeric) strlcpy(out.text, numberText(out.number, cfg.decimals).c_str(), sizeof(out.text));
-  out.percent = out.numeric && cfg.barMax > 0 ? constrain(out.number / cfg.barMax * 100.0f, 0.0f, 100.0f) : -1;
-  return true;
-}
-
 // The login for an address. A plain key is sent as a bearer token, which is what
 // Home Assistant and Grafana want; "Basic xyz" is sent as it is; "X-Api-Key: xyz"
 // uses that header instead.
@@ -168,14 +85,14 @@ void fetchCustom(int index) {
   customAuthHeader(cfg.key, header, sizeof(header), auth);
 
   JsonDocument filter;
-  if (cfg.path[0]) buildFilter(cfg.path, filter);
+  if (cfg.path[0]) customBuildFilter(cfg.path, filter);
   JsonDocument doc;
   int code = httpGetJson(url, doc, auth.c_str(), cfg.path[0] ? &filter : nullptr, header);
 
   CustomStatus next = {};
   const char* problem = nullptr;
   if (code != HTTP_CODE_OK) problem = problemForCode(code);
-  else if (!takeValue(followPath(doc.as<JsonVariantConst>(), cfg.path), cfg, next)) problem = "No value there";
+  else if (!customTakeValue(customFollowPath(doc.as<JsonVariantConst>(), cfg.path), cfg, next)) problem = "No value there";
 
   lockData();
   if (customs[index]->version == version) {  // else the settings changed meanwhile
@@ -298,7 +215,7 @@ void customApplyConfig(int index, const CustomConfig& cfg) {
     c.status = CustomStatus{};
     c.historyCount = 0;
   } else if (c.status.hasData && c.status.numeric) {
-    strlcpy(c.status.text, numberText(c.status.number, cfg.decimals).c_str(), sizeof(c.status.text));
+    customNumberText(c.status.number, cfg.decimals, c.status.text, sizeof(c.status.text));
     if (cfg.barMax > 0) c.status.percent = constrain(c.status.number / cfg.barMax * 100.0f, 0.0f, 100.0f);
     else if (cfg.url[0]) c.status.percent = -1;
   }
@@ -407,7 +324,7 @@ void handleCustomPost() {
     return;
   }
   CustomStatus next = {};
-  if (!takeValue(doc["value"], cfg, next)) {
+  if (!customTakeValue(doc["value"], cfg, next)) {
     sendError(400, "value must be a number, a text or true/false");
     return;
   }

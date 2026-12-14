@@ -5,4 +5,3 @@ bool fetchWeather();
 void ensureWeather();
 bool fetchKpIndex();
 void ensureKpIndex();
-bool parseKpFeed(JsonVariantConst feed, float& kpOut);

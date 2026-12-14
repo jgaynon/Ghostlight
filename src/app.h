@@ -25,6 +25,7 @@
 #include "input.h"
 #include "http_json.h"
 #include "weather.h"
+#include "parsers.h"
 #include "printer.h"
 #include "proxmox.h"
 #include "pcstats.h"
