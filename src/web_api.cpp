@@ -96,10 +96,13 @@ void handleUpdateUpload() {
     if (!webUpdateAuthorized) return;
 
     showUpdateScreen("web upload");
+    drawUpdateProgress(-1, "Finishing a fetch...");
+    pauseFetchingAndWait(15000);  // renewed with every piece; see fetcher.cpp
     drawUpdateProgress(-1, "Receiving...");
     if (!Update.begin(UPDATE_SIZE_UNKNOWN)) webUpdateError = Update.errorString();
   } else if (upload.status == UPLOAD_FILE_WRITE) {
     if (!webUpdateAuthorized || webUpdateError.length()) return;
+    pauseFetching(15000);
     if (Update.write(upload.buf, upload.currentSize) != upload.currentSize) {
       webUpdateError = Update.errorString();
       return;

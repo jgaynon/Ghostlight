@@ -144,8 +144,12 @@ void startNetworkServices() {
     ArduinoOTA.setHostname(DEVICE_HOSTNAME);
     ArduinoOTA.setPassword(devicePassword.c_str());
     ArduinoOTA.setMdnsEnabled(false);  // mDNS is managed above
-    ArduinoOTA.onStart([]() { showUpdateScreen("network upload"); });
+    ArduinoOTA.onStart([]() {
+      showUpdateScreen("network upload");
+      pauseFetchingAndWait(15000);  // see fetcher.cpp
+    });
     ArduinoOTA.onProgress([](unsigned int progress, unsigned int total) {
+      pauseFetching(15000);
       static int lastPercent = -1;
       int percent = total ? (int)((progress * 100ULL) / total) : -1;
       if (percent != lastPercent) {

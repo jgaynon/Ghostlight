@@ -119,6 +119,7 @@ void loop() {
   updatePixelShift();
   mediaHousekeeping();
   eventLogHousekeeping();
+  checkFetcherAlive();
   memWatch("loop");
 
   int tx = 0, ty = 0;
