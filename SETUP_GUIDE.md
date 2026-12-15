@@ -391,6 +391,7 @@ Two more things worth setting on the task:
 
 - `--` for a service means there is no data. The script says why in its output (or its log file), usually an expired login: for Claude run `claude` to renew it, for Antigravity open it
 - If one service can't be read, the others keep updating and that one keeps its last reading, so a single broken source no longer freezes the whole widget
+- The last good reading of each service is kept in `~/.ghostlight/<service>_last.json`, so restarting the script (at log on, for instance) doesn't blank the widget while it asks the services again
 - Optional: if you use Claude Code in a terminal, it can also feed the widget through its status line. Add `"statusLine": {"type": "command", "command": "python C:/path/to/tools/ghostlight_usage.py statusline"}` to `~/.claude/settings.json`. The script uses whichever reading is newer
 - When a window's reset time passes, it drops to 0% until you use that service again
 - **AI usage (old)** with dimmed values means nothing has arrived for 15 minutes: check that the push script is running

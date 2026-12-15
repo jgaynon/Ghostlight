@@ -226,9 +226,11 @@ def parse_iso(ts):
 
 
 class Source:
-    """Remembers the last good reading of one service and when to ask again."""
+    """Remembers the last good reading of one service and when to ask again.
+    With a path, it also keeps that reading on disk, so a restart (at log on, say)
+    shows the last known figure instead of nothing until the service answers."""
 
-    def __init__(self):
+    def __init__(self, path=None):
         self.percent = None
         self.percent2 = None
         self.resets = (None, None)   # reset times for the two windows
@@ -237,6 +239,7 @@ class Source:
         self.have_data = False
         self.fetched_at = 0.0
         self.warned = set()
+        self.path = path
 
     def store(self, percent, resets_at, percent2, resets_at2, interval):
         self.percent, self.percent2 = percent, percent2
@@ -245,6 +248,32 @@ class Source:
         self.fetched_at = time.time()
         self.backoff = 0
         self.next_try = time.time() + interval
+        if self.path:
+            try:
+                tmp = self.path + ".tmp"
+                with open(tmp, "w", encoding="utf-8") as f:
+                    json.dump({"percent": percent, "resets": resets_at, "percent2": percent2,
+                               "resets2": resets_at2, "saved_at": self.fetched_at}, f)
+                os.replace(tmp, self.path)
+            except OSError:
+                pass
+
+    def load(self):
+        """The reading an earlier run saved, or nothing."""
+        if not self.path:
+            return
+        try:
+            with open(self.path, encoding="utf-8") as f:
+                data = json.load(f)
+        except (OSError, ValueError):
+            return
+        if data.get("percent") is None and data.get("percent2") is None:
+            return
+        self.percent, self.percent2 = data.get("percent"), data.get("percent2")
+        self.resets = (data.get("resets"), data.get("resets2"))
+        self.have_data = True
+        self.fetched_at = data.get("saved_at") or 0.0
+        self.next_try = 0.0  # still ask the service straight away
 
     def current(self, now):
         """Last reading, with windows whose reset time has passed shown as 0%."""
@@ -717,10 +746,13 @@ def parse_ai(text):
 
 
 class Sources:
-    """The last reading of each service, kept between pushes."""
+    """The last reading of each service, kept between pushes and between runs."""
 
     def __init__(self):
-        self.claude, self.chatgpt, self.opencode, self.antigravity = Source(), Source(), Source(), Source()
+        self.claude, self.chatgpt, self.opencode, self.antigravity = (
+            Source(os.path.join(STATE_DIR, f"{name}_last.json")) for name in SERVICES)
+        for src in (self.claude, self.chatgpt, self.opencode, self.antigravity):
+            src.load()
         self.antigravity_state = {}
 
 
