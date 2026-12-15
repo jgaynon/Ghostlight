@@ -241,6 +241,17 @@ void drawUsageBar(TFT_eSprite& spr, int x, int y, int w, int h, float percent, u
   if (fillW > 0) spr.fillRoundRect(x, y, max(fillW, h), h, r, color);
 }
 
+// "2h14m" or "47m": how long until a window resets.
+static String resetCountdown(long seconds) {
+  long minutes = (seconds + 59) / 60;
+  if (minutes >= 60) {
+    char buf[12];
+    snprintf(buf, sizeof(buf), "%ldh%02ldm", minutes / 60, minutes % 60);
+    return buf;
+  }
+  return String(minutes) + "m";
+}
+
 // Each service: name and value, a bar for the main window and a thinner bar for
 // the second window. The small card shows the first two services; the full-width
 // one up to four, two per column. Old data (no push for a while) is dimmed.
@@ -251,10 +262,13 @@ void drawUsageWidget(int x, int y, int w, int h, uint32_t& cache, bool force, bo
 
   String combined = String(wide) + "|" + String(hasData) + "|" + String(stale) + "|" + String(COL_PANEL) + "|" +
                     String(COL_ACCENT) + "|" + String(COL_TEXT);
+  String resetText[USAGE_MAX_ROWS];  // the full-width card also counts down to each 5-hour reset
   for (int i = 0; i < shown; i++) {
-    char part[48];
-    snprintf(part, sizeof(part), "|%s,%.1f,%.1f,%s", usageRows[i].label, usageRows[i].percent,
-             usageRows[i].percent2, usageRows[i].text);
+    long left = wide ? usageResetsIn(i) : -1;
+    if (left >= 0) resetText[i] = resetCountdown(left);
+    char part[64];
+    snprintf(part, sizeof(part), "|%s,%.1f,%.1f,%s,%s", usageRows[i].label, usageRows[i].percent,
+             usageRows[i].percent2, usageRows[i].text, resetText[i].c_str());
     combined += part;
   }
   if (!force && textHash(combined) == cache) return;
@@ -290,44 +304,54 @@ void drawUsageWidget(int x, int y, int w, int h, uint32_t& cache, bool force, bo
   // Three or four services sit in two columns of two.
   const int columns = shown > 2 ? 2 : 1;
   const int columnGap = 12;
-  const int barW = (w - 20 - (columns - 1) * columnGap) / columns;
+  const int columnW = (w - 20 - (columns - 1) * columnGap) / columns;
+  // The full-width card keeps a strip to the right of the bars for the reset time.
+  const int resetW = wide ? measureText(sprSmall, "0h00m", TEXT_CAPTION) + 3 : 0;
+  const int barW = columnW - resetW;
 
   const int gap = 4;  // between the name and the value
   // All names are small when any is too wide to fit next to "100%", whatever
   // the values are now, so they don't change size as the values do.
   uint8_t nameSize = TEXT_BODY;
   for (int i = 0; i < shown; i++) {
-    if (measureText(sprSmall, usageRows[i].label, TEXT_BODY) + gap + measureText(sprSmall, "100%", TEXT_BODY) > barW) {
+    if (measureText(sprSmall, usageRows[i].label, TEXT_BODY) + gap + measureText(sprSmall, "100%", TEXT_BODY) > columnW) {
       nameSize = TEXT_CAPTION;
     }
   }
   // Likewise all values are small when any still doesn't fit ("ChatGPT" at 100%).
   uint8_t valueSize = TEXT_BODY;
   for (int i = 0; i < shown; i++) {
-    if (measureText(sprSmall, usageRows[i].label, nameSize) + gap + measureText(sprSmall, usageRows[i].text, TEXT_BODY) > barW) {
+    if (measureText(sprSmall, usageRows[i].label, nameSize) + gap + measureText(sprSmall, usageRows[i].text, TEXT_BODY) > columnW) {
       valueSize = TEXT_CAPTION;
     }
   }
   const int captionDy = 6;  // puts TEXT_CAPTION on TEXT_BODY's baseline
+  const int RESET_DY = 17;  // the reset time sits beside the bars
   for (int i = 0; i < shown; i++) {
     const UsageRow& row = usageRows[i];
-    int barX = 10 + (i / 2) * (barW + columnGap);
+    int barX = 10 + (i / 2) * (columnW + columnGap);
     int rowY = CARD_ROW_Y + (i % 2) * CARD_ROW_STEP;
 
     sprSmall.setTextDatum(TL_DATUM);
     sprSmall.setTextColor(stale ? COL_DIM : COL_TEXT, COL_PANEL);
     int valueW = measureText(sprSmall, row.text, valueSize);
-    drawText(sprSmall, fitText(sprSmall, row.label, nameSize, barW - gap - valueW), barX,
+    drawText(sprSmall, fitText(sprSmall, row.label, nameSize, columnW - gap - valueW), barX,
              rowY + (nameSize == TEXT_CAPTION ? captionDy : 0), nameSize);
 
     sprSmall.setTextDatum(TR_DATUM);
     uint16_t valueColor = stale ? COL_DIM : (row.percent >= 0 ? usageBarColor(row.percent) : COL_TEXT);
     sprSmall.setTextColor(valueColor, COL_PANEL);
-    drawText(sprSmall, row.text, barX + barW, rowY + (valueSize == TEXT_CAPTION ? captionDy : 0), valueSize);
+    drawText(sprSmall, row.text, barX + columnW, rowY + (valueSize == TEXT_CAPTION ? captionDy : 0), valueSize);
 
     drawUsageBar(sprSmall, barX, rowY + 17, barW, 4, row.percent,
                  stale ? COL_DIM : usageBarColor(row.percent));
     drawUsageBar(sprSmall, barX, rowY + 22, barW, 2, row.percent2, COL_DIM);
+
+    if (resetText[i].length()) {
+      sprSmall.setTextDatum(TR_DATUM);
+      sprSmall.setTextColor(COL_DIM);  // no background, so it doesn't clip the name's descenders
+      drawText(sprSmall, resetText[i], barX + columnW, rowY + RESET_DY, TEXT_CAPTION);
+    }
   }
   sprSmall.setTextDatum(TL_DATUM);
 

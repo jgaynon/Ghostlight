@@ -47,6 +47,12 @@ UsageRow usageRows[USAGE_MAX_ROWS];
 int usageRowCount = 0;
 unsigned long usageReceivedMs = 0;
 
+long usageResetsIn(int row) {
+  if (usageRows[row].resetsIn < 0) return -1;
+  long left = usageRows[row].resetsIn - (long)((millis() - usageReceivedMs) / 1000UL);
+  return left > 0 ? left : -1;
+}
+
 Page currentPage = PAGE_HOME;
 Page lastDrawnPage = (Page)-1;
 int currentScreen = 0;

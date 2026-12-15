@@ -193,7 +193,17 @@ def window_percent(used, resets_at, now):
     return max(0.0, min(100.0, used))
 
 
-def make_row(label, percent, percent2):
+def seconds_until(resets_at, now):
+    """Seconds until a window resets, or None if unknown or already past."""
+    try:
+        left = float(resets_at) - now
+    except (TypeError, ValueError):
+        return None
+    return int(left) if left > 0 else None
+
+
+def make_row(label, percent, percent2, resets_in=None):
+    """One service's row. resets_in: seconds until the main (5-hour) window resets."""
     row = {"label": label}
     if percent is not None:
         row["percent"] = round(percent, 1)
@@ -202,6 +212,8 @@ def make_row(label, percent, percent2):
         row["text"] = "--"
     if percent2 is not None:
         row["percent2"] = round(percent2, 1)
+    if resets_in is not None:
+        row["resets_in"] = resets_in
     return row
 
 
@@ -278,7 +290,8 @@ class Source:
     def current(self, now):
         """Last reading, with windows whose reset time has passed shown as 0%."""
         return (window_percent(self.percent, self.resets[0], now),
-                window_percent(self.percent2, self.resets[1], now))
+                window_percent(self.percent2, self.resets[1], now),
+                seconds_until(self.resets[0], now))
 
     def warn_once(self, key, msg):
         if key not in self.warned:
@@ -412,7 +425,8 @@ def claude_row(src, cache_path, now, use_endpoint=True):
     # Prefer whichever is newer: the endpoint reading or the status line cache.
     if cached and cached[0] > src.fetched_at:
         _, five, five_reset, week, week_reset = cached
-        return make_row("Claude", window_percent(five, five_reset, now), window_percent(week, week_reset, now))
+        return make_row("Claude", window_percent(five, five_reset, now), window_percent(week, week_reset, now),
+                        seconds_until(five_reset, now))
     if src.have_data:
         return make_row("Claude", *src.current(now))
     return make_row("Claude", None, None)
@@ -445,13 +459,17 @@ def latest_codex_limits(codex_home, max_files=10):
     return None, None
 
 
-def codex_window(window, event_time, now):
-    if not window:
-        return None
+def codex_resets_at(window, event_time):
     resets_at = window.get("resets_at")
     if resets_at is None and window.get("resets_in_seconds") is not None and event_time:
         resets_at = event_time + float(window["resets_in_seconds"])  # older Codex versions
-    return window_percent(window.get("used_percent"), resets_at, now)
+    return resets_at
+
+
+def codex_window(window, event_time, now):
+    if not window:
+        return None
+    return window_percent(window.get("used_percent"), codex_resets_at(window, event_time), now)
 
 
 def find_codex_exe(explicit=None):
@@ -549,6 +567,7 @@ def chatgpt_row(src, codex_home, codex_exe, now):
         "ChatGPT",
         codex_window(limits.get("primary"), event_time, now),
         codex_window(limits.get("secondary"), event_time, now),
+        seconds_until(codex_resets_at(limits.get("primary") or {}, event_time), now),
     )
 
 

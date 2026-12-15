@@ -218,4 +218,5 @@ struct UsageRow {
   float percent;
   float percent2;
   char text[7];
+  int32_t resetsIn;  // seconds from usageReceivedMs until the main window resets; -1 = unknown
 };

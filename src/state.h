@@ -58,6 +58,7 @@ extern String devicePassword;  // protects firmware updates and Forget WiFi; emp
 extern UsageRow usageRows[USAGE_MAX_ROWS];
 extern int usageRowCount;
 extern unsigned long usageReceivedMs;
+long usageResetsIn(int row);  // seconds until the row's main window resets, counting from now; -1 = unknown or past
 
 // Page state
 extern Page currentPage;

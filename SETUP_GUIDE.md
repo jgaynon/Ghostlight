@@ -339,7 +339,7 @@ A new firmware has to rejoin WiFi and stay up for 30 seconds before Ghostlight k
 
 The **AI usage** Home widget shows how much of your Claude, ChatGPT, OpenCode Go and Antigravity plan limits you have used. Each service has a bar for the 5-hour window and a thinner bar for the weekly window (for Antigravity, see below). The bar turns yellow at 70% and red at 90%.
 
-The small widget shows two services. **AI usage (full width)** shows up to four, two in each half.
+The small widget shows two services. **AI usage (full width)** shows up to four, two in each half, and counts down to when each service's 5-hour window resets (for example `4h52m`). A service that hasn't been used yet in its window has no reset time to show.
 
 Ghostlight can't look these numbers up by itself, so a small script on your PC sends them: [tools/ghostlight_usage.py](tools/ghostlight_usage.py). It only needs Python 3.
 
@@ -395,7 +395,7 @@ Two more things worth setting on the task:
 - Optional: if you use Claude Code in a terminal, it can also feed the widget through its status line. Add `"statusLine": {"type": "command", "command": "python C:/path/to/tools/ghostlight_usage.py statusline"}` to `~/.claude/settings.json`. The script uses whichever reading is newer
 - When a window's reset time passes, it drops to 0% until you use that service again
 - **AI usage (old)** with dimmed values means nothing has arrived for 15 minutes: check that the push script is running
-- You can also send your own numbers: `POST /api/usage` with `{"rows":[{"label":"Name","percent":50,"percent2":20}]}`. `GET /api/usage` shows what Ghostlight has
+- You can also send your own numbers: `POST /api/usage` with `{"rows":[{"label":"Name","percent":50,"percent2":20,"resets_in":7200}]}` (`resets_in` is the seconds until the main window resets, and is optional). `GET /api/usage` shows what Ghostlight has
 
 ### PC stats widget
 

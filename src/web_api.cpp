@@ -200,8 +200,9 @@ void handleForgetWiFi() {
 // WEB: AI USAGE API
 // =========================================================
 // POST /api/usage with JSON:
-// {"rows":[{"label":"Claude","percent":23.5,"percent2":41,"text":"24%"}, ...]}
-// percent/percent2 are 0-100 (leave out if unknown); text is optional.
+// {"rows":[{"label":"Claude","percent":23.5,"percent2":41,"text":"24%","resets_in":7200}, ...]}
+// percent/percent2 are 0-100 (leave out if unknown); text is optional; resets_in is
+// the seconds until the main (5-hour) window resets, shown on the full-width card.
 // Needs the device password (HTTP basic auth, user "admin") when one is set.
 void handleUsagePost() {
   if (devicePassword.length() > 0 && !server.authenticate(OTA_USER, devicePassword.c_str())) {
@@ -232,6 +233,7 @@ void handleUsagePost() {
     strlcpy(row.label, r["label"] | "?", sizeof(row.label));
     row.percent  = r["percent"].isNull()  ? -1.0f : constrain(r["percent"].as<float>(), 0.0f, 100.0f);
     row.percent2 = r["percent2"].isNull() ? -1.0f : constrain(r["percent2"].as<float>(), 0.0f, 100.0f);
+    row.resetsIn = r["resets_in"].isNull() ? -1 : max(0L, r["resets_in"].as<long>());
 
     const char* text = r["text"] | "";
     if (*text) {
@@ -268,6 +270,8 @@ void handleUsageGet() {
     row["percent"] = usageRows[i].percent;
     row["percent2"] = usageRows[i].percent2;
     row["text"] = usageRows[i].text;
+    long left = usageResetsIn(i);
+    if (left >= 0) row["resets_in"] = left;
   }
   if (usageRowCount) doc["age_sec"] = (millis() - usageReceivedMs) / 1000UL;
   else doc["age_sec"] = nullptr;
