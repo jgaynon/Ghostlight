@@ -374,9 +374,23 @@ The script sends only the services it finds on your PC, in the order Claude, Cha
 
 To start it automatically on Windows, create a Task Scheduler task that runs at log on with `pythonw` and the same arguments. On Linux, use a systemd user service, and on a Mac a launch agent.
 
+`pythonw` has no console, so Python throws away everything the script prints. Add `--log-file` so there is a record to look at when something stops working:
+
+```
+pythonw tools/ghostlight_usage.py push --host ghostlight.local --watch 60 --log-file C:\Users\YOU\.ghostlight\push.log
+```
+
+Without that option the script writes to `~/.ghostlight/push.log` by itself whenever it finds no console. The file keeps the newest 512 KB plus one older copy, so it can't fill your disk. It shows each push, every service that couldn't be read and each firmware update attempt.
+
+Two more things worth setting on the task:
+
+- **A repeating trigger** (every 5 minutes, with "If the task is already running: do not start a new instance"). The script is meant to run forever, so a repeat that finds nothing running means it crashed, and this brings it back without waiting for the next log on.
+- **"Stop the task if it is no longer idle" off** in the task's Conditions tab, so the scheduler never ends it when the PC wakes up.
+
 ### What the widget shows
 
-- `--` for a service means there is no data. The script prints why, usually an expired login: for Claude run `claude` to renew it, for Antigravity open it
+- `--` for a service means there is no data. The script says why in its output (or its log file), usually an expired login: for Claude run `claude` to renew it, for Antigravity open it
+- If one service can't be read, the others keep updating and that one keeps its last reading, so a single broken source no longer freezes the whole widget
 - Optional: if you use Claude Code in a terminal, it can also feed the widget through its status line. Add `"statusLine": {"type": "command", "command": "python C:/path/to/tools/ghostlight_usage.py statusline"}` to `~/.claude/settings.json`. The script uses whichever reading is newer
 - When a window's reset time passes, it drops to 0% until you use that service again
 - **AI usage (old)** with dimmed values means nothing has arrived for 15 minutes: check that the push script is running

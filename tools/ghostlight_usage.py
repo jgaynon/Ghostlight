@@ -35,6 +35,10 @@ Usage:
   python ghostlight_usage.py push --ai none ...     # PC stats only
   python ghostlight_usage.py statusline            # as Claude Code's status line
 
+Run with pythonw (a scheduled task, for instance) and there is no console, so Python
+throws away everything printed. Add --log-file PATH to keep it instead; without the
+option the script then writes to ~/.ghostlight/push.log by itself.
+
 By default it sends the AI services it finds on this PC; --ai picks them by hand,
 e.g. --ai claude,chatgpt,opencode,antigravity (in that order on the widget). The
 small widget shows the first two; "AI usage (full width)" shows up to four.
@@ -75,6 +79,7 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 import unicodedata
 import urllib.error
 import urllib.request
@@ -96,6 +101,8 @@ def _state_dir():
 
 STATE_DIR = _state_dir()
 DEFAULT_CACHE = os.path.join(STATE_DIR, "claude_usage.json")
+DEFAULT_LOG = os.path.join(STATE_DIR, "push.log")
+LOG_MAX_BYTES = 512 * 1024      # the log keeps this much plus one older copy
 CODEX_HOME = os.environ.get("CODEX_HOME") or os.path.join(HOME, ".codex")
 CLAUDE_CREDENTIALS = os.path.join(HOME, ".claude", ".credentials.json")
 TAIL_BYTES = 512 * 1024  # only read the end of each log file
@@ -123,6 +130,46 @@ LHM_URL = "http://localhost:8085/data.json"  # LibreHardwareMonitor's web server
 
 def log(msg):
     print(f"[{time.strftime('%H:%M:%S')}] {msg}", file=sys.stderr)
+
+
+class RotatingLog:
+    """A file that print() can write to, keeping the newest LOG_MAX_BYTES and one
+    older copy, so a task left running for months can't fill the disk."""
+
+    def __init__(self, path, max_bytes=LOG_MAX_BYTES):
+        self.path, self.max_bytes = path, max_bytes
+        self.file = self._open()
+
+    def _open(self):
+        folder = os.path.dirname(self.path)
+        if folder:
+            os.makedirs(folder, exist_ok=True)
+        return open(self.path, "a", encoding="utf-8", errors="replace", buffering=1)
+
+    def write(self, text):
+        if self.file.tell() + len(text) > self.max_bytes:
+            self.file.close()
+            try:
+                os.replace(self.path, self.path + ".1")
+            except OSError:
+                pass
+            self.file = self._open()
+        self.file.write(text)
+        return len(text)
+
+    def flush(self):
+        self.file.flush()
+
+    def isatty(self):
+        return False
+
+
+def start_logging(path):
+    """Point stdout and stderr at a log file. Needed whenever the script runs with
+    pythonw (a scheduled task, for instance): without a console, Python sets both
+    to None, and every message this script prints is then silently thrown away."""
+    sys.stdout = sys.stderr = RotatingLog(path)
+    return path
 
 
 # ---------------------------------------------------------------------------
@@ -677,20 +724,46 @@ class Sources:
         self.antigravity_state = {}
 
 
+SERVICE_LABELS = {"claude": "Claude", "chatgpt": "ChatGPT", "opencode": "OpenCode", "antigravity": "Antigravity"}
+_traced_services = set()
+
+
+def last_known_row(sources, service, now):
+    """The service's last good reading, or a blank row if it never had one."""
+    src = getattr(sources, service, None)
+    label = SERVICE_LABELS[service]
+    if src is not None and src.have_data:
+        return make_row(label, *src.current(now))
+    return make_row(label, None, None)
+
+
 def build_payload(args, sources):
+    """One row per service. A service that raises is logged and falls back to its
+    last good reading, so one broken source can't freeze the others."""
     now = time.time()
     rows = []
     for service in ai_services(args):
-        if service == "claude":
-            rows.append(claude_row(sources.claude, args.cache, now, use_endpoint=not args.no_claude_api))
-        elif service == "chatgpt":
-            rows.append(chatgpt_row(sources.chatgpt, args.codex_home, args.codex_exe, now))
-        elif service == "opencode":
-            update_opencode(sources.opencode)
-            rows.append(service_row(sources.opencode, "OpenCode", now))
-        elif service == "antigravity":
-            update_antigravity(sources.antigravity, sources.antigravity_state)
-            rows.append(service_row(sources.antigravity, "Antigravity", now))
+        try:
+            if service == "claude":
+                row = claude_row(sources.claude, args.cache, now, use_endpoint=not args.no_claude_api)
+            elif service == "chatgpt":
+                row = chatgpt_row(sources.chatgpt, args.codex_home, args.codex_exe, now)
+            elif service == "opencode":
+                update_opencode(sources.opencode)
+                row = service_row(sources.opencode, "OpenCode", now)
+            elif service == "antigravity":
+                update_antigravity(sources.antigravity, sources.antigravity_state)
+                row = service_row(sources.antigravity, "Antigravity", now)
+            else:
+                continue
+        except Exception as e:
+            log(f"{SERVICE_LABELS.get(service, service)}: could not read usage ({e}); "
+                f"keeping the last reading")
+            if service not in _traced_services:  # the full trace once, then just the message
+                _traced_services.add(service)
+                log(traceback.format_exc().rstrip())
+            row = last_known_row(sources, service, now)
+        rows.append(row)
     return {"rows": rows}
 
 
@@ -1096,7 +1169,9 @@ def art_rgb565(data):
     left, top = (img.width - side) // 2, (img.height - side) // 2
     img = img.crop((left, top, left + side, top + side)).resize((MEDIA_ART_SIZE, MEDIA_ART_SIZE), Image.LANCZOS)
     out = bytearray()
-    for r, g, b in img.getdata():
+    # Pillow 12 renamed getdata to get_flattened_data and removes the old name in 14.
+    flat = img.get_flattened_data if hasattr(img, "get_flattened_data") else img.getdata
+    for r, g, b in flat():
         v = ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3)
         out += bytes((v & 0xFF, v >> 8))
     return bytes(out)
@@ -1422,6 +1497,12 @@ class PcPusher:
 
 
 def run_push(args):
+    log_path = args.log_file or (DEFAULT_LOG if sys.stderr is None else None)
+    if log_path:
+        start_logging(os.path.abspath(log_path))
+        log(f"started: push to {args.host} every {args.watch or 0}s"
+            + (f", firmware {os.path.abspath(args.firmware)}" if args.firmware and args.watch else "")
+            + f"; logging to {os.path.abspath(log_path)}")
     password = (args.password or os.environ.get("GHOSTLIGHT_PASSWORD")
                 or os.environ.get("DESKBUDDY_PASSWORD", ""))  # the old name still works
     sources = Sources()
@@ -1451,7 +1532,10 @@ def _push_loop(args, password, sources, firmware, pc, next_push):
             except Exception as e:  # never let a sensor problem stop the usage pushes
                 log(f"PC stats error: {e}")
         if now >= next_push:
-            push_once(args, password, sources)
+            try:
+                push_once(args, password, sources)
+            except Exception as e:  # never let one bad push stop the loop
+                log(f"usage push error: {e}")
             if not args.watch:
                 return
             next_push = now + args.watch
@@ -1492,6 +1576,9 @@ def main():
                         help="don't send what's playing (Now playing) with --watch")
     p_push.add_argument("--firmware", default=None, metavar="PATH",
                         help="with --watch: install this .bin on Ghostlight whenever it changes")
+    p_push.add_argument("--log-file", default=None, metavar="PATH",
+                        help="write every message to this file, keeping the newest ~512 KB "
+                             f"(default {DEFAULT_LOG} when there is no console, as with pythonw)")
 
     args = parser.parse_args()
     if args.mode == "statusline":
@@ -1501,6 +1588,11 @@ def main():
             run_push(args)
         except KeyboardInterrupt:
             pass
+        except Exception:
+            # Task Scheduler restarts the task on a non-zero exit, so leave a record
+            # of what went wrong before going.
+            log("stopping after an unexpected error:\n" + traceback.format_exc().rstrip())
+            sys.exit(1)
 
 
 if __name__ == "__main__":
