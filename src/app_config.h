@@ -127,6 +127,7 @@ enum HomeWidgetType {
   HOME_WIDGET_WIND,
   HOME_WIDGET_SUN,
   HOME_WIDGET_AI,
+  HOME_WIDGET_AI_WIDE,      // full width
   HOME_WIDGET_MOON,
   HOME_WIDGET_PRINTER,
   HOME_WIDGET_PRINTER_WIDE, // full width
@@ -210,10 +211,10 @@ constexpr int KP_HISTORY = 16;  // 48 hours of 3-hour Kp values
 // AI usage (pushed from a PC script to POST /api/usage). Each row is one
 // service. percent is the main window (e.g. 5 hours), percent2 an optional
 // second window (e.g. weekly). -1 = unknown.
-constexpr int USAGE_MAX_ROWS = 2;
+constexpr int USAGE_MAX_ROWS = 4;  // the small card shows the first two
 constexpr unsigned long USAGE_STALE_MS = 15UL * 60UL * 1000UL;
 struct UsageRow {
-  char label[10];
+  char label[12];  // fits "Antigravity"
   float percent;
   float percent2;
   char text[7];

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Send Claude and ChatGPT plan usage from this PC to Ghostlight's "AI usage" widget,
+"""Send Claude, ChatGPT, OpenCode Go and Antigravity plan usage from this PC to
+Ghostlight's "AI usage" widget,
 and the PC's CPU, GPU and RAM use to its "PC stats" widget. Runs on Windows, Linux
 and macOS with nothing but Python 3.
 
@@ -16,6 +17,17 @@ Data sources, best first. None of them are official APIs, so any may change:
       1. The Codex app's local app-server (`codex app-server`), which uses Codex's
          own login. No tokens are read by this script.
       2. Codex session logs in ~/.codex/sessions.
+  * OpenCode Go
+      opencode.ai's usage endpoint (opencode.ai/zen/go/v1/usage), with the login
+      OpenCode saved: its opencode.db (OpenCode 2) or auth.json (OpenCode 1), in
+      ~/.local/share/opencode. Sends the 5-hour and weekly limits.
+  * Antigravity
+      Google's Cloud Code endpoint that the Antigravity app reads its model
+      quotas from (cloudcode-pa.googleapis.com), with the Google login that the
+      Antigravity CLI saved (antigravity-oauth-token), read-only. That login
+      lasts an hour and is renewed only while Antigravity runs; after that the
+      widget keeps the last reading until its window resets. Sends the Gemini models' 5-hour quota, with
+      the other models (Claude, GPT) as the second bar.
 
 Usage:
   python ghostlight_usage.py push --host ghostlight.local --watch 60
@@ -23,8 +35,9 @@ Usage:
   python ghostlight_usage.py push --ai none ...     # PC stats only
   python ghostlight_usage.py statusline            # as Claude Code's status line
 
-By default it sends the AI services it finds on this PC; --ai claude, --ai chatgpt
-or --ai claude,chatgpt picks them by hand.
+By default it sends the AI services it finds on this PC; --ai picks them by hand,
+e.g. --ai claude,chatgpt,opencode,antigravity (in that order on the widget). The
+small widget shows the first two; "AI usage (full width)" shows up to four.
 
 The device password (if you set one on Ghostlight) is read from --password or the
 GHOSTLIGHT_PASSWORD environment variable.
@@ -91,6 +104,20 @@ CLAUDE_USAGE_URL = "https://api.anthropic.com/api/oauth/usage"
 CLAUDE_MIN_INTERVAL = 180      # seconds between endpoint calls (it rate-limits hard)
 CLAUDE_MAX_BACKOFF = 15 * 60   # cap for the 429 backoff
 CODEX_MIN_INTERVAL = 120       # seconds between app-server queries
+OPENCODE_DATA = (os.environ.get("OPENCODE_DATA_DIR")
+                 or os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.join(HOME, ".local", "share"), "opencode"))
+OPENCODE_USAGE_URL = "https://opencode.ai/zen/go/v1/usage"
+OPENCODE_MIN_INTERVAL = 120
+# Where Antigravity CLIs keep their Google login: its own folder, and the copies
+# run by other apps (T3 Code keeps one per provider instance).
+ANTIGRAVITY_TOKEN_GLOBS = [
+    os.path.join(HOME, ".gemini", "antigravity-cli", "antigravity-oauth-token"),
+    os.path.join(HOME, ".gemini", "antigravity", "antigravity-oauth-token"),
+    os.path.join(HOME, ".t3", "userdata", "providers", "antigravity", "*", "antigravity-acp", "antigravity-oauth-token"),
+]
+CLOUDCODE_URL = "https://cloudcode-pa.googleapis.com/v1internal:"
+ANTIGRAVITY_MIN_INTERVAL = 180
+SERVICES = ("claude", "chatgpt", "opencode", "antigravity")  # also their order on the widget
 LHM_URL = "http://localhost:8085/data.json"  # LibreHardwareMonitor's web server
 
 
@@ -450,6 +477,170 @@ def chatgpt_row(src, codex_home, codex_exe, now):
 
 
 # ---------------------------------------------------------------------------
+# Shared by the web sources below
+# ---------------------------------------------------------------------------
+def http_json(url, token, body=None, headers=None, timeout=15):
+    """GET (or POST body as JSON) with a bearer token. Returns the parsed reply or
+    raises urllib errors. A real User-Agent matters: Cloudflare turns away
+    Python's default one."""
+    data = None if body is None else json.dumps(body).encode("utf-8")
+    req = urllib.request.Request(url, data=data, method="GET" if body is None else "POST")
+    req.add_header("Authorization", f"Bearer {token}")
+    req.add_header("Accept", "application/json")
+    req.add_header("User-Agent", "ghostlight-usage/1.0")
+    if body is not None:
+        req.add_header("Content-Type", "application/json")
+    for name, value in (headers or {}).items():
+        req.add_header(name, value)
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8") or "{}")
+
+
+def web_error(src, name, e, interval, login_hint):
+    """Logs a failed request and sets when to try again."""
+    if isinstance(e, urllib.error.HTTPError) and e.code in (401, 403):
+        src.warn_once("login", f"{name}: login rejected (HTTP {e.code}). {login_hint}")
+    elif isinstance(e, urllib.error.HTTPError):
+        log(f"{name}: usage endpoint returned HTTP {e.code}")
+    else:
+        log(f"{name}: usage endpoint unreachable ({e})")
+    src.next_try = time.time() + interval
+
+
+def service_row(src, label, now):
+    return make_row(label, *src.current(now)) if src.have_data else make_row(label, None, None)
+
+
+# ---------------------------------------------------------------------------
+# OpenCode Go (via opencode.ai's usage endpoint)
+# ---------------------------------------------------------------------------
+def read_opencode_key(data_dir=OPENCODE_DATA):
+    """The OpenCode Go login, or None. OpenCode 2 keeps it in opencode.db, OpenCode 1
+    in auth.json. Read-only: OpenCode renews it itself."""
+    try:
+        with open(os.path.join(data_dir, "auth.json"), encoding="utf-8") as f:
+            entry = json.load(f).get("opencode-go") or {}
+        key = entry.get("key") or entry.get("access")
+        if key:
+            return key
+    except (OSError, ValueError, AttributeError):
+        pass
+    db = os.path.join(data_dir, "opencode.db")
+    if not os.path.exists(db):
+        return None
+    try:
+        import sqlite3
+        uri = "file:" + urllib.request.pathname2url(db) + "?mode=ro"
+        with sqlite3.connect(uri, uri=True, timeout=2) as con:
+            rows = con.execute("SELECT integration_id, value FROM credential WHERE active = 1 AND "
+                               "integration_id IN ('opencode-go', 'opencode')").fetchall()
+    except Exception:
+        return None
+    for _, value in sorted(rows, key=lambda r: r[0] != "opencode-go"):  # a Go key first
+        try:
+            cred = json.loads(value)
+        except ValueError:
+            return value or None  # a bare API key
+        key = cred.get("key") or cred.get("access")
+        expires = cred.get("expires") or 0
+        if key and (not expires or expires / 1000 > time.time()):
+            return key
+    return None
+
+
+def update_opencode(src):
+    if time.time() < src.next_try:
+        return
+    key = read_opencode_key()
+    if not key:
+        src.warn_once("nokey", "OpenCode: no OpenCode Go login found. Sign in with `opencode auth login`.")
+        src.next_try = time.time() + OPENCODE_MIN_INTERVAL
+        return
+    try:
+        usage = http_json(OPENCODE_USAGE_URL, key).get("usage") or {}
+        rolling, weekly = usage.get("rolling") or {}, usage.get("weekly") or {}
+        src.store(rolling.get("percent"), parse_iso(rolling.get("resetsAt") or ""),
+                  weekly.get("percent"), parse_iso(weekly.get("resetsAt") or ""), OPENCODE_MIN_INTERVAL)
+    except (urllib.error.URLError, OSError, ValueError) as e:
+        web_error(src, "OpenCode", e, OPENCODE_MIN_INTERVAL, "Sign in again with `opencode auth login`.")
+
+
+# ---------------------------------------------------------------------------
+# Antigravity (via Google's Cloud Code endpoint, with the Antigravity CLI's login)
+# ---------------------------------------------------------------------------
+def antigravity_token_files():
+    return [p for pattern in ANTIGRAVITY_TOKEN_GLOBS for p in glob.glob(pattern)]
+
+
+def read_antigravity_token():
+    """Returns (token, expired): the newest saved login. Read-only."""
+    newest = None
+    for path in antigravity_token_files():
+        try:
+            with open(path, encoding="utf-8") as f:
+                token = json.load(f).get("token") or {}
+        except (OSError, ValueError, AttributeError):
+            continue
+        # Go writes 7 decimal places; Python reads at most 6.
+        expiry = parse_iso(re.sub(r"\.(\d{6})\d*", r".\1", token.get("expiry") or "")) or 0
+        if token.get("access_token") and (newest is None or expiry > newest[1]):
+            newest = (token["access_token"], expiry)
+    if newest is None:
+        return None, False
+    return newest[0], time.time() >= newest[1] - 30
+
+
+def antigravity_usage(models):
+    """-> (Gemini %, its reset, other models %, their reset): the most used model
+    in each group. Models left out of the quotas (no reset time, like tab
+    completion) don't count. An unused quota's reset time keeps moving (always
+    5 hours away), so it is only kept once some of the quota is used."""
+    worst = {"gemini": (None, None), "other": (None, None)}
+    for name, model in (models or {}).items():
+        quota = (model or {}).get("quotaInfo") or {}
+        if "resetTime" not in quota:
+            continue
+        # A left-out fraction means none left (protobuf drops zeros).
+        used = (1.0 - float(quota.get("remainingFraction", 0.0))) * 100.0
+        reset = parse_iso(quota["resetTime"]) if used > 0 else None
+        group = "gemini" if name.startswith("gemini") else "other"
+        if worst[group][0] is None or used > worst[group][0]:
+            worst[group] = (used, reset)
+    return worst["gemini"] + worst["other"]
+
+
+def update_antigravity(src, state):
+    if time.time() < src.next_try:
+        return
+    token, expired = read_antigravity_token()
+    if not token:
+        src.warn_once("notoken", "Antigravity: no saved login found. Sign in to the Antigravity CLI once.")
+        src.next_try = time.time() + ANTIGRAVITY_MIN_INTERVAL
+        return
+    if expired:
+        src.warn_once("expired", "Antigravity: the saved login has expired (it lasts an hour); "
+                                 "it is renewed while Antigravity runs.")
+        src.next_try = time.time() + 60
+        return
+    src.warned.discard("expired")
+    headers = {"User-Agent": "antigravity", "X-Client-Name": "antigravity"}
+    try:
+        if state.get("token") != token:  # the project goes with the login
+            reply = http_json(CLOUDCODE_URL + "loadCodeAssist", token,
+                              {"metadata": {"ideType": "ANTIGRAVITY", "pluginType": "GEMINI"}}, headers)
+            project = reply.get("cloudaicompanionProject")
+            state["project"] = project.get("id") if isinstance(project, dict) else project
+            state["token"] = token
+        body = {"project": state["project"]} if state.get("project") else {}
+        models = http_json(CLOUDCODE_URL + "fetchAvailableModels", token, body, headers).get("models")
+        gemini, gemini_reset, other, other_reset = antigravity_usage(models)
+        src.store(gemini, gemini_reset, other, other_reset, ANTIGRAVITY_MIN_INTERVAL)
+    except (urllib.error.URLError, OSError, ValueError, AttributeError) as e:
+        state.pop("token", None)
+        web_error(src, "Antigravity", e, ANTIGRAVITY_MIN_INTERVAL, "Sign in to the Antigravity CLI again.")
+
+
+# ---------------------------------------------------------------------------
 # Push to Ghostlight
 # ---------------------------------------------------------------------------
 def ai_services(args):
@@ -461,6 +652,10 @@ def ai_services(args):
         found.append("claude")
     if os.path.isdir(args.codex_home) or find_codex_exe(args.codex_exe):
         found.append("chatgpt")
+    if read_opencode_key():
+        found.append("opencode")
+    if antigravity_token_files():
+        found.append("antigravity")
     return found
 
 
@@ -469,19 +664,33 @@ def parse_ai(text):
     if text in ("auto", "none"):
         return "auto" if text == "auto" else []
     services = [s.strip() for s in text.split(",") if s.strip()]
-    if not services or any(s not in ("claude", "chatgpt") for s in services):
-        raise argparse.ArgumentTypeError("use auto, none, claude, chatgpt or claude,chatgpt")
-    return services
+    if not services or any(s not in SERVICES for s in services):
+        raise argparse.ArgumentTypeError("use auto, none, or a list from: " + ",".join(SERVICES))
+    return [s for s in SERVICES if s in services]
 
 
-def build_payload(args, claude_src, chatgpt_src):
+class Sources:
+    """The last reading of each service, kept between pushes."""
+
+    def __init__(self):
+        self.claude, self.chatgpt, self.opencode, self.antigravity = Source(), Source(), Source(), Source()
+        self.antigravity_state = {}
+
+
+def build_payload(args, sources):
     now = time.time()
-    services = ai_services(args)
     rows = []
-    if "claude" in services:
-        rows.append(claude_row(claude_src, args.cache, now, use_endpoint=not args.no_claude_api))
-    if "chatgpt" in services:
-        rows.append(chatgpt_row(chatgpt_src, args.codex_home, args.codex_exe, now))
+    for service in ai_services(args):
+        if service == "claude":
+            rows.append(claude_row(sources.claude, args.cache, now, use_endpoint=not args.no_claude_api))
+        elif service == "chatgpt":
+            rows.append(chatgpt_row(sources.chatgpt, args.codex_home, args.codex_exe, now))
+        elif service == "opencode":
+            update_opencode(sources.opencode)
+            rows.append(service_row(sources.opencode, "OpenCode", now))
+        elif service == "antigravity":
+            update_antigravity(sources.antigravity, sources.antigravity_state)
+            rows.append(service_row(sources.antigravity, "Antigravity", now))
     return {"rows": rows}
 
 
@@ -1163,8 +1372,8 @@ class FirmwareWatcher:
             self.next_try = time.time() + FIRMWARE_RETRY_SECONDS
 
 
-def push_once(args, password, claude_src, chatgpt_src):
-    payload = build_payload(args, claude_src, chatgpt_src)
+def push_once(args, password, sources):
+    payload = build_payload(args, sources)
     if not payload["rows"]:  # none wanted or none found: leave the widget to other scripts
         if args.dry_run:
             print("AI usage: nothing to send")
@@ -1215,7 +1424,7 @@ class PcPusher:
 def run_push(args):
     password = (args.password or os.environ.get("GHOSTLIGHT_PASSWORD")
                 or os.environ.get("DESKBUDDY_PASSWORD", ""))  # the old name still works
-    claude_src, chatgpt_src = Source(), Source()
+    sources = Sources()
     firmware = None
     if args.firmware and args.watch and not args.dry_run:
         firmware = FirmwareWatcher(os.path.abspath(args.firmware), args.host, password)
@@ -1227,13 +1436,13 @@ def run_push(args):
     if media:
         threading.Thread(target=media.run, args=(args.dry_run,), daemon=True).start()
     try:
-        _push_loop(args, password, claude_src, chatgpt_src, firmware, pc, next_push)
+        _push_loop(args, password, sources, firmware, pc, next_push)
     finally:
         if media:
             media.stop()
 
 
-def _push_loop(args, password, claude_src, chatgpt_src, firmware, pc, next_push):
+def _push_loop(args, password, sources, firmware, pc, next_push):
     while True:
         now = time.time()
         if pc:
@@ -1242,7 +1451,7 @@ def _push_loop(args, password, claude_src, chatgpt_src, firmware, pc, next_push)
             except Exception as e:  # never let a sensor problem stop the usage pushes
                 log(f"PC stats error: {e}")
         if now >= next_push:
-            push_once(args, password, claude_src, chatgpt_src)
+            push_once(args, password, sources)
             if not args.watch:
                 return
             next_push = now + args.watch
@@ -1258,7 +1467,7 @@ def _push_loop(args, password, claude_src, chatgpt_src, firmware, pc, next_push)
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Send Claude/ChatGPT plan usage to Ghostlight.")
+    parser = argparse.ArgumentParser(description="Send AI plan usage and PC stats to Ghostlight.")
     sub = parser.add_subparsers(dest="mode", required=True)
 
     p_status = sub.add_parser("statusline", help="run as Claude Code's status line command")
@@ -1273,7 +1482,8 @@ def main():
     p_push.add_argument("--codex-home", default=CODEX_HOME, help="Codex CLI folder (default: ~/.codex)")
     p_push.add_argument("--codex-exe", default=None, help="path to codex.exe (default: found automatically)")
     p_push.add_argument("--ai", type=parse_ai, default="auto", metavar="SERVICES",
-                        help="AI usage to send: auto (what's used on this PC), none, claude, chatgpt or claude,chatgpt")
+                        help="AI usage to send: auto (what's used on this PC), none, or a list from "
+                             "claude,chatgpt,opencode,antigravity")
     p_push.add_argument("--no-claude-api", action="store_true",
                         help="don't call Anthropic's usage endpoint; use only the status line cache")
     p_push.add_argument("--pc-interval", type=int, default=3, metavar="SECONDS",

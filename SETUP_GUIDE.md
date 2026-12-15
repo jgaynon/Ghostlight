@@ -269,7 +269,7 @@ Ghostlight has up to four widget screens. Each has three rows, and each row hold
 
 On Ghostlight, tap **Home** in the nav bar, or tap the title bar, to go to the next screen. The dots above the nav bar show which screen you're on. Screens with no widgets are skipped. When the screen you're on has no clock widget, a small clock shows in the title bar instead. Under **General**, **Switch screens automatically** cycles through them, pausing for 30 seconds after you touch the screen.
 
-The widgets: clock, week number, timer (tap it to start one), rain, outdoor temperature, Kp index, UV index, wind, next sunrise or sunset, AI usage (section 11), moon phase, 3D printer (small or full width), server load, VMs/containers and storage (small or full width), ad blocker, disk health, downloads and four custom widgets (section 12), and PC stats (section 11).
+The widgets: clock, week number, timer (tap it to start one), rain, outdoor temperature, Kp index, UV index, wind, next sunrise or sunset, AI usage (small or full width, section 11), moon phase, 3D printer (small or full width), server load, VMs/containers and storage (small or full width), ad blocker, disk health, downloads and four custom widgets (section 12), and PC stats (section 11).
 
 ### History graphs
 
@@ -335,9 +335,11 @@ Whenever that file changes, the script uploads it to Ghostlight and waits for it
 
 A new firmware has to rejoin WiFi and stay up for 30 seconds before Ghostlight keeps it. If it crashes or restarts before then, Ghostlight goes back to the previous firmware by itself. Until it is confirmed, `/api/info` shows `"ota_state":"pending"`. A firmware that hangs without restarting isn't caught, so unplug it once to trigger the rollback.
 
-## 11. AI Usage Widget (Claude and ChatGPT)
+## 11. AI Usage Widget
 
-The **AI usage** Home widget shows how much of your Claude and ChatGPT plan limits you have used. Each service has a bar for the 5-hour window and a thinner bar for the weekly window. The bar turns yellow at 70% and red at 90%.
+The **AI usage** Home widget shows how much of your Claude, ChatGPT, OpenCode Go and Antigravity plan limits you have used. Each service has a bar for the 5-hour window and a thinner bar for the weekly window (for Antigravity, see below). The bar turns yellow at 70% and red at 90%.
+
+The small widget shows two services. **AI usage (full width)** shows up to four, two in each half.
 
 Ghostlight can't look these numbers up by itself, so a small script on your PC sends them: [tools/ghostlight_usage.py](tools/ghostlight_usage.py). It only needs Python 3.
 
@@ -345,14 +347,16 @@ Ghostlight can't look these numbers up by itself, so a small script on your PC s
 
 - **Claude:** the script asks Anthropic's usage endpoint, which gives the same numbers as **Settings > Usage** in the Claude apps and covers all your Claude use, desktop apps included. It borrows the login that the Claude Code terminal app saves in `~/.claude/.credentials.json`, read-only. That login expires after about an hour unless Claude Code renews it, and the script deliberately doesn't renew it itself: renewing from outside logs Claude Code out. **So the Claude numbers only update while that login is fresh**, which means running `claude` in a terminal now and then. The script checks at most every 3 minutes, because the endpoint blocks frequent checks
 - **ChatGPT:** the script asks the Codex app's built-in local server for your plan's Codex limits, using Codex's own login (the script never sees it). This shows Codex limits only: ChatGPT chat limits aren't available anywhere. If the Codex app isn't installed, it falls back to Codex logs in `~/.codex/sessions`
+- **OpenCode Go:** the script asks opencode.ai for your Go plan's usage, with the login OpenCode saved when you signed in (`opencode auth login`), read-only. It shows the 5-hour and weekly limits; the monthly one isn't shown. OpenCode Zen is pay-as-you-go, with no limits to show
+- **Antigravity:** the script asks Google for the model quotas that Antigravity shows, with the Google login the Antigravity CLI saved, read-only. The main bar is the Gemini models and the thin bar the other models (Claude and GPT); both reset every 5 hours. Antigravity has no weekly figure to show. **That login lasts an hour and is only renewed while Antigravity runs**, so when it's closed the widget keeps the last reading until those 5 hours are up, then shows 0%. It also finds the login that apps like T3 Code keep for their Antigravity sessions
 
 Nothing is sent to Ghostlight except the percentages.
 
-The script sends only the services it finds on your PC. With just one, the widget gives it the whole card. `--ai claude`, `--ai chatgpt` or `--ai claude,chatgpt` chooses for yourself, and `--ai none` sends no AI usage at all, if you only want the PC stats below.
+The script sends only the services it finds on your PC, in the order Claude, ChatGPT, OpenCode, Antigravity. With just one, the widget gives it the whole card. `--ai` chooses for yourself, as a list from `claude,chatgpt,opencode,antigravity` (for example `--ai claude,antigravity` to fill the small widget with those two), and `--ai none` sends no AI usage at all, if you only want the PC stats below.
 
 ### Setup
 
-1. In the Ghostlight web interface, pick **AI usage** for one of the Home slots under **Widget Customization**
+1. In the Ghostlight web interface, pick **AI usage** (or **AI usage (full width)** for more than two services) for one of the Home slots under **Widget Customization**
 2. For Claude, install the [Claude Code terminal app](https://code.claude.com) and run `claude` once to log in
 3. Check what would be sent:
 
@@ -372,7 +376,7 @@ To start it automatically on Windows, create a Task Scheduler task that runs at 
 
 ### What the widget shows
 
-- `--` for a service means there is no data. For Claude, the script prints why, usually that the Claude Code login expired (run `claude` to renew it)
+- `--` for a service means there is no data. The script prints why, usually an expired login: for Claude run `claude` to renew it, for Antigravity open it
 - Optional: if you use Claude Code in a terminal, it can also feed the widget through its status line. Add `"statusLine": {"type": "command", "command": "python C:/path/to/tools/ghostlight_usage.py statusline"}` to `~/.claude/settings.json`. The script uses whichever reading is newer
 - When a window's reset time passes, it drops to 0% until you use that service again
 - **AI usage (old)** with dimmed values means nothing has arrived for 15 minutes: check that the push script is running

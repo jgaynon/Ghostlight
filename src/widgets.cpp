@@ -241,15 +241,17 @@ void drawUsageBar(TFT_eSprite& spr, int x, int y, int w, int h, float percent, u
   if (fillW > 0) spr.fillRoundRect(x, y, max(fillW, h), h, r, color);
 }
 
-// Shows up to two services. Each row: name and value, a bar for the main window
-// and a thinner bar for the second window. Old data (no push for a while) is dimmed.
-void drawUsageWidget(int x, int y, int w, int h, uint32_t& cache, bool force) {
-  bool hasData = usageRowCount > 0;
+// Each service: name and value, a bar for the main window and a thinner bar for
+// the second window. The small card shows the first two services; the full-width
+// one up to four, two per column. Old data (no push for a while) is dimmed.
+void drawUsageWidget(int x, int y, int w, int h, uint32_t& cache, bool force, bool wide) {
+  const int shown = wide ? usageRowCount : min(usageRowCount, 2);
+  bool hasData = shown > 0;
   bool stale = hasData && (millis() - usageReceivedMs > USAGE_STALE_MS);
 
-  String combined = String(hasData) + "|" + String(stale) + "|" + String(COL_PANEL) + "|" +
+  String combined = String(wide) + "|" + String(hasData) + "|" + String(stale) + "|" + String(COL_PANEL) + "|" +
                     String(COL_ACCENT) + "|" + String(COL_TEXT);
-  for (int i = 0; i < usageRowCount; i++) {
+  for (int i = 0; i < shown; i++) {
     char part[48];
     snprintf(part, sizeof(part), "|%s,%.1f,%.1f,%s", usageRows[i].label, usageRows[i].percent,
              usageRows[i].percent2, usageRows[i].text);
@@ -261,7 +263,7 @@ void drawUsageWidget(int x, int y, int w, int h, uint32_t& cache, bool force) {
   makeSpriteCard(sprSmall, w, h);
   sprSmall.setTextDatum(TL_DATUM);
   sprSmall.setTextColor(COL_DIM, COL_PANEL);
-  bool single = hasData && usageRowCount == 1;  // one service gets the whole card, with its name as the title
+  bool single = shown == 1;  // one service gets the whole card, with its name as the title
   String title = String(single ? usageRows[0].label : "AI usage") + (stale ? " (old)" : "");
   drawText(sprSmall, fitText(sprSmall, title, TEXT_CAPTION, w - 20), 10, CARD_TITLE_Y, TEXT_CAPTION);
 
@@ -274,39 +276,43 @@ void drawUsageWidget(int x, int y, int w, int h, uint32_t& cache, bool force) {
     return;
   }
 
-  const int barX = 10;
-  const int barW = w - 20;
-
   if (single) {
+    const int barW = w - 20;
     const UsageRow& row = usageRows[0];
     uint16_t color = stale ? COL_DIM : row.percent >= 0 ? usageBarColor(row.percent) : COL_TEXT;
     drawBigValue(sprSmall, row.text, 10, CARD_VALUE_Y, barW, color);
-    drawUsageBar(sprSmall, barX, 51, barW, 5, row.percent, color);
-    drawUsageBar(sprSmall, barX, 59, barW, 3, row.percent2, COL_DIM);
+    drawUsageBar(sprSmall, 10, 51, barW, 5, row.percent, color);
+    drawUsageBar(sprSmall, 10, 59, barW, 3, row.percent2, COL_DIM);
     pushSpriteAndDelete(sprSmall, x, y);
     return;
   }
 
+  // Three or four services sit in two columns of two.
+  const int columns = shown > 2 ? 2 : 1;
+  const int columnGap = 12;
+  const int barW = (w - 20 - (columns - 1) * columnGap) / columns;
+
   const int gap = 4;  // between the name and the value
-  // Both names are small when either is too wide to fit next to "100%", whatever
+  // All names are small when any is too wide to fit next to "100%", whatever
   // the values are now, so they don't change size as the values do.
   uint8_t nameSize = TEXT_BODY;
-  for (int i = 0; i < usageRowCount; i++) {
+  for (int i = 0; i < shown; i++) {
     if (measureText(sprSmall, usageRows[i].label, TEXT_BODY) + gap + measureText(sprSmall, "100%", TEXT_BODY) > barW) {
       nameSize = TEXT_CAPTION;
     }
   }
-  // Likewise both values are small when either still doesn't fit ("ChatGPT" at 100%).
+  // Likewise all values are small when any still doesn't fit ("ChatGPT" at 100%).
   uint8_t valueSize = TEXT_BODY;
-  for (int i = 0; i < usageRowCount; i++) {
+  for (int i = 0; i < shown; i++) {
     if (measureText(sprSmall, usageRows[i].label, nameSize) + gap + measureText(sprSmall, usageRows[i].text, TEXT_BODY) > barW) {
       valueSize = TEXT_CAPTION;
     }
   }
   const int captionDy = 6;  // puts TEXT_CAPTION on TEXT_BODY's baseline
-  for (int i = 0; i < usageRowCount; i++) {
+  for (int i = 0; i < shown; i++) {
     const UsageRow& row = usageRows[i];
-    int rowY = CARD_ROW_Y + i * CARD_ROW_STEP;
+    int barX = 10 + (i / 2) * (barW + columnGap);
+    int rowY = CARD_ROW_Y + (i % 2) * CARD_ROW_STEP;
 
     sprSmall.setTextDatum(TL_DATUM);
     sprSmall.setTextColor(stale ? COL_DIM : COL_TEXT, COL_PANEL);
@@ -317,7 +323,7 @@ void drawUsageWidget(int x, int y, int w, int h, uint32_t& cache, bool force) {
     sprSmall.setTextDatum(TR_DATUM);
     uint16_t valueColor = stale ? COL_DIM : (row.percent >= 0 ? usageBarColor(row.percent) : COL_TEXT);
     sprSmall.setTextColor(valueColor, COL_PANEL);
-    drawText(sprSmall, row.text, w - 10, rowY + (valueSize == TEXT_CAPTION ? captionDy : 0), valueSize);
+    drawText(sprSmall, row.text, barX + barW, rowY + (valueSize == TEXT_CAPTION ? captionDy : 0), valueSize);
 
     drawUsageBar(sprSmall, barX, rowY + 17, barW, 4, row.percent,
                  stale ? COL_DIM : usageBarColor(row.percent));
@@ -394,6 +400,9 @@ void drawWidget(HomeWidgetType type, int x, int y, int w, int h, uint32_t& cache
       break;
     case HOME_WIDGET_AI:
       drawUsageWidget(x, y, w, h, cache, force);
+      break;
+    case HOME_WIDGET_AI_WIDE:
+      drawUsageWidget(x, y, w, h, cache, force, true);
       break;
     case HOME_WIDGET_MOON:
       drawMoonWidget(x, y, w, h, cache, force);

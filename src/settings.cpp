@@ -15,6 +15,7 @@ const WidgetInfo WIDGET_CATALOG[] = {
   {HOME_WIDGET_WIND,         "wind",        "Wind",                     false},
   {HOME_WIDGET_SUN,          "sun",         "Sun event",                false},
   {HOME_WIDGET_AI,           "ai",          "AI usage",                 false},
+  {HOME_WIDGET_AI_WIDE,      "aiwide",      "AI usage (full width)",    true},
   {HOME_WIDGET_MOON,         "moon",        "Moon phase",               false},
   {HOME_WIDGET_PRINTER,      "printer",     "3D printer",               false},
   {HOME_WIDGET_PRINTER_WIDE, "printerwide", "3D printer (full width)",  true},

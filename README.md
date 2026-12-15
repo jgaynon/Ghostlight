@@ -29,7 +29,7 @@ Ghostlight turns a cheap ESP32 touchscreen into a small dashboard for your desk.
 
 | Type | Widgets |
 |---|---|
-| **Everyday** | Clock, week number, focus timer, AI usage (Claude and ChatGPT/Codex plan limits) |
+| **Everyday** | Clock, week number, focus timer, AI usage (Claude, ChatGPT/Codex, OpenCode Go and Antigravity plan limits) |
 | **Weather and sky** | Temperature, rain, wind, UV, sunrise and sunset, moon phase, Kp index (geomagnetic activity) |
 | **3D printer** | Progress, time left, layer and temperatures, from Bambu Lab, Klipper or OctoPrint |
 | **Home server** | Load, containers and storage (Proxmox or Glances), ad blocker (Pi-hole or AdGuard Home), disk health (Scrutiny), downloads (SABnzbd, qBittorrent or Transmission) |
@@ -84,7 +84,7 @@ The [setup guide](SETUP_GUIDE.md) covers everything in detail:
 - [Building with more free memory](SETUP_GUIDE.md#building-with-more-free-memory), recommended if you connect a printer
 - [Widget screens](SETUP_GUIDE.md#widget-screens)
 - [Updates over WiFi](SETUP_GUIDE.md#10-firmware-updates-over-wifi-ota)
-- [AI usage, PC stats and music](SETUP_GUIDE.md#11-ai-usage-widget-claude-and-chatgpt)
+- [AI usage, PC stats and music](SETUP_GUIDE.md#11-ai-usage-widget)
 - [Printer, home server and custom widgets](SETUP_GUIDE.md#12-printer-home-server-and-custom-widgets)
 - [Electricity prices](SETUP_GUIDE.md#13-energy-page-octopus-agile)
 - [Endpoints for scripts](SETUP_GUIDE.md#endpoints-for-scripts)

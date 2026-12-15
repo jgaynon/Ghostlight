@@ -14,7 +14,7 @@ void drawPlaceholderSprite(int x, int y, int w, int h, const char* label, uint32
 void drawFocusTimerWidget(int x, int y, int w, int h, uint32_t& cache, bool force = false);
 uint16_t usageBarColor(float percent);
 void drawUsageBar(TFT_eSprite& spr, int x, int y, int w, int h, float percent, uint16_t color);
-void drawUsageWidget(int x, int y, int w, int h, uint32_t& cache, bool force = false);
+void drawUsageWidget(int x, int y, int w, int h, uint32_t& cache, bool force = false, bool wide = false);
 void drawMoonWidget(int x, int y, int w, int h, uint32_t& cache, bool force = false);
 void drawWidget(HomeWidgetType type, int x, int y, int w, int h, uint32_t& cache, bool force = false,
                 bool graph = false);
