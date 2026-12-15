@@ -1,0 +1,28 @@
+{
+  "name": "Ghostlight for the ST7789 display",
+  "version": "v1.0.3",
+  "new_install_prompt_erase": true,
+  "builds": [
+    {
+      "chipFamily": "ESP32",
+      "parts": [
+        {
+          "path": "firmware/st7789/bootloader.bin",
+          "offset": 4096
+        },
+        {
+          "path": "firmware/st7789/partitions.bin",
+          "offset": 32768
+        },
+        {
+          "path": "firmware/st7789/boot_app0.bin",
+          "offset": 57344
+        },
+        {
+          "path": "firmware/st7789/firmware.bin",
+          "offset": 65536
+        }
+      ]
+    }
+  ]
+}

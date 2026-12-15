@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Install Ghostlight</title>
+<meta name="description" content="Install Ghostlight on an ESP32-2432S028R touchscreen from your browser.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 92 92'%3E%3Cpath d='M6 6H72L86 20V86H20L6 72Z' fill='%230a1020' stroke='%235edcd0' stroke-width='5'/%3E%3Cpath d='M26 31h11v18H26zM55 31h11v18H55z' fill='%235edcd0'/%3E%3Cpath d='M28 57v9h36v-9' fill='none' stroke='%23ff2bd6' stroke-width='6'/%3E%3C/svg%3E">
+<!-- ESP Web Tools does the USB part: https://esphome.github.io/esp-web-tools/ -->
+<script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
+<style>
+@font-face{font-family:CP;src:url(fonts/ChakraPetch-Medium.ttf);font-weight:400 500;font-display:swap}
+@font-face{font-family:CP;src:url(fonts/ChakraPetch-SemiBold.ttf);font-weight:600 900;font-display:swap}
+:root{color-scheme:dark;--accent:#5edcd0;--accent-rgb:94,220,208;--magenta:#ff2bd6;--bg:#04070d;--panel:#0a1020;--panel2:#0e1628;--line:#1c2a42;--text:#e6edf6;--dim:#8796b0;--cut:14px}
+*{box-sizing:border-box}
+body{margin:0;color:var(--text);font:500 16px/1.55 CP,system-ui,sans-serif;background:var(--bg) radial-gradient(rgba(var(--accent-rgb),.12) 1px,transparent 1.6px) 0 0/24px 24px fixed}
+.wrap{max-width:680px;margin:0 auto;padding:32px 16px 48px}
+a{color:var(--accent)}
+code{font:600 14px ui-monospace,Consolas,monospace;color:var(--text)}
+.panel{position:relative;margin-bottom:16px;padding:20px 22px;border:1px solid var(--line);background:linear-gradient(160deg,var(--panel2),var(--panel));clip-path:polygon(0 0,calc(100% - var(--cut)) 0,100% var(--cut),100% 100%,var(--cut) 100%,0 calc(100% - var(--cut)))}
+.panel::before,.panel::after{content:'';position:absolute;width:16px;height:16px}
+.panel::before{top:-1px;left:-1px;border-top:2px solid var(--accent);border-left:2px solid var(--accent)}
+.panel::after{bottom:-1px;right:-1px;border-bottom:2px solid var(--accent);border-right:2px solid var(--accent)}
+.brand{display:flex;align-items:center;gap:16px}
+.logo{flex:none;width:56px;height:56px;color:var(--accent);filter:drop-shadow(0 0 7px rgba(var(--accent-rgb),.5))}
+h1{margin:0;font-size:32px;font-weight:700;line-height:1;letter-spacing:.18em;color:var(--accent);text-shadow:0 0 18px rgba(var(--accent-rgb),.5)}
+.tagline{margin:14px 0 0;color:var(--dim)}
+.tagline::before{content:'// ';color:var(--magenta)}
+h2{margin:0 0 10px;font-size:15px;font-weight:700;letter-spacing:.16em;text-transform:uppercase}
+h2 .n{color:var(--accent)}
+p{margin:0 0 10px;color:var(--dim)}
+p:last-child{margin-bottom:0}
+.choice{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:14px 0 12px}
+.choice label{display:block;padding:12px 14px;border:1px solid var(--line);background:#050a14;cursor:pointer;transition:border-color .15s,box-shadow .15s}
+.choice label:has(input:checked){border-color:var(--accent);box-shadow:0 0 0 1px var(--accent),0 0 16px rgba(var(--accent-rgb),.25)}
+.choice input{accent-color:var(--accent);margin:0 8px 0 0}
+.choice strong{font-weight:700}
+.choice span{display:block;margin-top:2px;color:var(--dim);font-size:13px}
+.install{margin:16px 0 14px}
+.install button{padding:14px 30px;border:none;background:var(--accent);color:#02070b;font:700 15px CP,system-ui,sans-serif;letter-spacing:.14em;text-transform:uppercase;cursor:pointer;clip-path:polygon(0 0,calc(100% - 10px) 0,100% 10px,100% 100%,10px 100%,0 calc(100% - 10px))}
+.install button:hover{filter:brightness(1.15)}
+.warn{display:block;padding:12px 14px;border:1px solid #6b2b3a;background:#1a0b12;color:#ffb3c0}
+.version{color:var(--dim);font-size:13px;margin-left:12px}
+ul{margin:0;padding-left:20px;color:var(--dim)}
+li{margin-bottom:6px}
+footer{margin-top:24px;color:var(--dim);font-size:13px;text-align:center}
+@media (max-width:520px){.choice{grid-template-columns:1fr}.panel{padding:18px 16px}.brand{gap:12px}.logo{width:42px;height:42px}h1{font-size:22px;letter-spacing:.12em}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<div class="panel">
+  <div class="brand">
+    <svg class="logo" viewBox="0 0 92 92" aria-hidden="true">
+      <path d="M6 6H72L86 20V86H20L6 72Z" fill="#0a1020" stroke="currentColor" stroke-width="5"/>
+      <path d="M26 31h11v18H26zM55 31h11v18H55z" fill="currentColor"/>
+      <path d="M28 57v9h36v-9" fill="none" stroke="#ff2bd6" stroke-width="6"/>
+    </svg>
+    <h1>GHOSTLIGHT</h1>
+  </div>
+  <p class="tagline">Install it on your board from this page</p>
+  <p>You need an ESP32-2432S028R ("Cheap Yellow Display"), a USB data cable, and Chrome or Edge on a computer.</p>
+</div>
+
+<div class="panel">
+  <h2><span class="n">1.</span> Pick the display chip</h2>
+  <div class="choice">
+    <label><input type="radio" name="display" value="st7789" checked><strong>ST7789</strong><span>Most boards</span></label>
+    <label><input type="radio" name="display" value="ili9341"><strong>ILI9341</strong><span>Some older boards</span></label>
+  </div>
+  <p>Not sure? Start with ST7789. If the screen stays blank or the colours look wrong afterwards, install again with ILI9341.</p>
+</div>
+
+<div class="panel">
+  <h2><span class="n">2.</span> Plug it in and install</h2>
+  <div class="install">
+    <esp-web-install-button id="installer" manifest="manifest-st7789.json">
+      <button slot="activate">Install</button>
+      <span slot="unsupported" class="warn">This browser can't talk to USB devices. Open this page in Chrome or Edge on a computer.</span>
+      <span slot="not-allowed" class="warn">The installer only works from an https:// address.</span>
+    </esp-web-install-button>
+    <span class="version" id="version"></span>
+  </div>
+  <ul>
+    <li>Choose the port that appears, often called <strong>USB-SERIAL CH340</strong>. If none does, install the <a href="https://www.wch-ic.com/downloads/CH341SER_EXE.html">CH340 driver</a> (Windows) or try another cable: some only carry power</li>
+    <li>The first time, tick <strong>Erase device</strong>. To reinstall and keep your settings, leave it unticked</li>
+    <li>If it can't connect, hold the <strong>BOOT</strong> button, tap <strong>RST</strong>, let go of BOOT, and try again</li>
+  </ul>
+</div>
+
+<div class="panel">
+  <h2><span class="n">3.</span> Connect it to WiFi</h2>
+  <p>Ghostlight restarts and opens its own WiFi network. Join <strong>Ghostlight-Setup</strong> from your phone, pick your network and enter its password.</p>
+  <p>Then open <a href="http://ghostlight.local">http://ghostlight.local</a> to choose widgets and change settings. If that address doesn't open, the Status page on the screen shows the IP address.</p>
+</div>
+
+<div class="panel">
+  <h2>Updating</h2>
+  <p>Once Ghostlight is running, you don't need the cable. Set a device password on its web page, then download the <code>-update.bin</code> file for your display from the <a id="releases" href="https://github.com/jgaynon/Ghostlight/releases">releases page</a> and upload it on <a href="http://ghostlight.local/update">ghostlight.local/update</a>. Your settings are kept.</p>
+</div>
+
+<footer>Ghostlight is free and open source under the MIT licence &middot; <a id="source" href="https://github.com/jgaynon/Ghostlight">Source and setup guide</a></footer>
+
+</div>
+<script>
+const installer = document.getElementById('installer');
+const version = document.getElementById('version');
+
+function showVersion() {
+  fetch(installer.getAttribute('manifest'))
+    .then(r => r.json())
+    .then(m => { version.textContent = 'Version ' + m.version; })
+    .catch(() => { version.textContent = ''; });
+}
+
+document.querySelectorAll('input[name=display]').forEach(radio => {
+  radio.addEventListener('change', () => {
+    installer.setAttribute('manifest', 'manifest-' + radio.value + '.json');
+    showVersion();
+  });
+});
+showVersion();
+
+// On <owner>.github.io/<repo>/, point the links at that repository, so a fork's
+// installer links to the fork.
+const m = location.hostname.match(/^([\w-]+)\.github\.io$/);
+const repo = location.pathname.split('/')[1];
+if (m && repo) {
+  const base = 'https://github.com/' + m[1] + '/' + repo;
+  document.getElementById('source').href = base;
+  document.getElementById('releases').href = base + '/releases';
+}
+</script>
+</body>
+</html>
