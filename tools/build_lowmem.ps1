@@ -28,6 +28,15 @@ $env:MSYSTEM = $null
 
 Push-Location $project
 try {
+    # sdkconfig.lowmem is generated from custom_sdkconfig the first time the framework
+    # is compiled, and after that it wins over custom_sdkconfig: a setting changed
+    # there would quietly not apply. It's only read while the framework compiles,
+    # so it's safe to drop whenever platformio.ini has changed since.
+    $generated = Join-Path $project 'sdkconfig.lowmem'
+    if ((Test-Path $generated) -and
+        (Get-Item (Join-Path $project 'platformio.ini')).LastWriteTime -gt (Get-Item $generated).LastWriteTime) {
+        Remove-Item $generated
+    }
     if (Get-Command pio -ErrorAction SilentlyContinue) { pio run -e lowmem }
     else { python -m platformio run -e lowmem }
     $code = $LASTEXITCODE

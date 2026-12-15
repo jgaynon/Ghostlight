@@ -169,7 +169,7 @@ Run `pio` from PowerShell, Command Prompt or VS Code. Git Bash isn't supported b
 
 ### Building with more free memory
 
-Every secure connection (the printer, the weather, electricity prices) reserves memory for sending that Ghostlight never uses. The **lowmem** build compiles the ESP32 framework with a smaller reservation, which frees about 12 KB for each open connection. Everything else is the same, and it installs the same way. It's worth using if you have the printer connected, or if `/api/trace` (section 9) shows the lowest free memory close to zero.
+Every secure connection (the printer, the weather, electricity prices) normally reserves 32 KB for sending and receiving, whether or not it needs it. The **lowmem** build compiles the ESP32 framework so that each connection only takes memory for the data it has in hand, and gives it back once that's been read. In testing with the printer connected, about 100 KB stayed free, against about 80 KB with fixed buffers of 16 KB to receive and 4 KB to send, and secure fetches dipped about half as far. Everything else is the same, and it installs the same way. It's worth using if you have the printer connected, or if `/api/trace` (section 9) shows the lowest free memory close to zero.
 
 On Windows, run this in PowerShell from the Ghostlight folder:
 
@@ -190,6 +190,7 @@ The firmware is `.pio/build/lowmem/firmware.bin`. Upload it over WiFi (section 1
 - The tools take several GB in a `dbx` folder at the top of the drive Ghostlight is on (`.ghostlight/lowmem` in your home folder with the macOS and Linux command). They're separate because compiling the framework replaces the installed one, which would affect your other ESP32 projects. Don't run `pio run -e lowmem` without the script or the setting above
 - To keep the tools somewhere else on Windows, add `-ToolsDir C:\abc` to the command, with a short path. With a long one the build stops with *The command line is too long*
 - If a build fails in a way you can't explain, delete that folder and `sdkconfig.defaults` in the Ghostlight folder, then build again
+- After changing `custom_sdkconfig` in `platformio.ini`, delete `sdkconfig.lowmem` in the Ghostlight folder (the Windows script does this for you). It's written the first time the framework is compiled, and wins over `custom_sdkconfig` from then on
 - Arduino IDE can't do this; it always uses the standard framework
 
 ### Running the tests
